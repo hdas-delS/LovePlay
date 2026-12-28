@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
-games/battleship.js — Hundir la Flota (8x8, 5 barcos)
+LOVEPLAY v1.0
+games/battleship.js — Hundir la Flota (8x8, 5 barcos) en tiempo real
 ========================================================== */
 
 window.BattleshipGame = (() => {
@@ -27,11 +27,25 @@ window.BattleshipGame = (() => {
         lastMessage: "",
         gameOver: false,
         winner: null,
+        ready: { novio: false, novia: false },
         players: {
             novio: null,
             novia: null
         }
     };
+
+    /* Borrador privado local mientras el jugador coloca sus barcos en modo online */
+    let localDraft = null;
+    let gameRef = null;
+    let valueHandler = null;
+
+    function isOnlineMode() {
+        return GameManager.isOnlineMultiplayer();
+    }
+
+    function getMyRole() {
+        return (window.Room && Room.getCurrentUser()) || "novio";
+    }
 
     function createEmptyBoard() {
         return Array.from({ length: GRID_SIZE }, () =>
@@ -49,6 +63,48 @@ window.BattleshipGame = (() => {
         };
     }
 
+    function normalizePlayerData(raw) {
+        const board = Array.from({ length: GRID_SIZE }, (_, r) =>
+            Array.from({ length: GRID_SIZE }, (_, c) => {
+                const cell = raw && raw.board && raw.board[r] && raw.board[r][c];
+                return {
+                    shipId: (cell && cell.shipId) ? cell.shipId : null,
+                    hit: Boolean(cell && cell.hit)
+                };
+            })
+        );
+
+        const ships = {};
+        if (raw && raw.ships) {
+            Object.keys(raw.ships).forEach(id => {
+                const s = raw.ships[id];
+                if (!s) return;
+                ships[id] = {
+                    id: s.id || id,
+                    cells: Array.isArray(s.cells) ? s.cells : [],
+                    hits: typeof s.hits === "number" ? s.hits : 0,
+                    sunk: Boolean(s.sunk)
+                };
+            });
+        }
+
+        return { board, ships };
+    }
+
+    function buildFreshRemoteState() {
+        return {
+            phase: "setup",
+            currentPlayer: "novio",
+            winner: null,
+            lastMessage: "Coloca tus 5 barcos en el tablero o usa Aleatorio.",
+            ready: { novio: false, novia: false },
+            players: {
+                novio: createPlayerData(),
+                novia: createPlayerData()
+            }
+        };
+    }
+
     function resetState() {
         state.phase = "setup";
         state.currentPlayer = "novio";
@@ -60,16 +116,81 @@ window.BattleshipGame = (() => {
         state.lastMessage = "Coloca tus 5 barcos en el tablero o usa Aleatorio.";
         state.gameOver = false;
         state.winner = null;
+        state.ready = { novio: false, novia: false };
         state.players = {
             novio: createPlayerData(),
             novia: createPlayerData()
         };
+        localDraft = createPlayerData();
+    }
+
+    function applyRemoteState(raw) {
+        const prevPhase = state.phase;
+        const src = raw || buildFreshRemoteState();
+
+        state.phase = src.phase || "setup";
+        state.currentPlayer = src.currentPlayer === "novia" ? "novia" : "novio";
+        state.winner = src.winner || null;
+        state.gameOver = state.phase === "finished";
+        state.lastMessage = src.lastMessage || "";
+        state.ready = {
+            novio: Boolean(src.ready && src.ready.novio),
+            novia: Boolean(src.ready && src.ready.novia)
+        };
+        state.players = {
+            novio: normalizePlayerData(src.players && src.players.novio),
+            novia: normalizePlayerData(src.players && src.players.novia)
+        };
+
+        /* Si se reinició a setup desde otra fase o sin mi flota lista, preparar borrador local */
+        const me = getMyRole();
+        if (state.phase === "setup" && !state.ready[me]) {
+            if (prevPhase !== "setup" || !localDraft) {
+                localDraft = createPlayerData();
+                state.selectedShipId = FLEET[0].id;
+                state.orientation = "H";
+            }
+        }
+    }
+
+    function connectRealtime() {
+        detachRealtime();
+        if (!isOnlineMode()) return;
+
+        gameRef = window.FirebaseRef("game/battleship");
+        if (!gameRef) return;
+
+        valueHandler = snapshot => {
+            const val = snapshot.val();
+            if (!val) {
+                const fresh = buildFreshRemoteState();
+                applyRemoteState(fresh);
+                gameRef.set(fresh).catch(() => {});
+                render();
+                updateGlobalStatus();
+                return;
+            }
+            applyRemoteState(val);
+            render();
+            updateGlobalStatus();
+        };
+
+        gameRef.on("value", valueHandler);
+    }
+
+    function detachRealtime() {
+        if (gameRef && valueHandler) {
+            gameRef.off("value", valueHandler);
+        }
+        gameRef = null;
+        valueHandler = null;
     }
 
     function init() {
         resetState();
         render();
         updateGlobalStatus();
+        connectRealtime();
     }
 
     function getOpponent(player) {
@@ -89,23 +210,31 @@ window.BattleshipGame = (() => {
         return FLEET.find(ship => ship.id === shipId) || null;
     }
 
-    function getNextUnplacedShipId(player) {
-        const placed = state.players[player].ships;
-        const next = FLEET.find(ship => !placed[ship.id]);
+    function getSetupTargetData() {
+        if (isOnlineMode()) {
+            if (!localDraft) localDraft = createPlayerData();
+            return localDraft;
+        }
+        return state.players[state.currentPlayer];
+    }
+
+    function getNextUnplacedShipId(playerData) {
+        const next = FLEET.find(ship => !playerData.ships[ship.id]);
         return next ? next.id : null;
     }
 
-    function isFleetComplete(player) {
-        return Object.keys(state.players[player].ships).length === FLEET.length;
+    function isFleetComplete(playerData) {
+        return Boolean(playerData && Object.keys(playerData.ships).length === FLEET.length);
     }
 
     function getRemainingShipsCount(player) {
-        const ships = state.players[player].ships;
-        return FLEET.filter(def => ships[def.id] && !ships[def.id].sunk).length;
+        const playerData = state.players[player];
+        if (!playerData || !playerData.ships) return 0;
+        return FLEET.filter(def => playerData.ships[def.id] && !playerData.ships[def.id].sunk).length;
     }
 
-    function canPlaceShip(player, row, col, size, orientation) {
-        const board = state.players[player].board;
+    function canPlaceShip(playerData, row, col, size, orientation) {
+        const board = playerData.board;
 
         for (let i = 0; i < size; i++) {
             const r = orientation === "H" ? row : row + i;
@@ -121,8 +250,7 @@ window.BattleshipGame = (() => {
         return true;
     }
 
-    function removeShip(player, shipId) {
-        const playerData = state.players[player];
+    function removeShip(playerData, shipId) {
         const existing = playerData.ships[shipId];
         if (!existing) return;
 
@@ -132,17 +260,16 @@ window.BattleshipGame = (() => {
         delete playerData.ships[shipId];
     }
 
-    function placeShip(player, shipId, row, col, orientation) {
+    function placeShip(playerData, shipId, row, col, orientation) {
         const def = getShipDef(shipId);
         if (!def) return false;
 
-        removeShip(player, shipId);
+        removeShip(playerData, shipId);
 
-        if (!canPlaceShip(player, row, col, def.size, orientation)) {
+        if (!canPlaceShip(playerData, row, col, def.size, orientation)) {
             return false;
         }
 
-        const playerData = state.players[player];
         const cells = [];
 
         for (let i = 0; i < def.size; i++) {
@@ -162,15 +289,19 @@ window.BattleshipGame = (() => {
         return true;
     }
 
-    function clearPlayerFleet(player) {
-        state.players[player] = createPlayerData();
+    function clearCurrentSetupFleet() {
+        if (isOnlineMode()) {
+            localDraft = createPlayerData();
+        } else {
+            state.players[state.currentPlayer] = createPlayerData();
+        }
         state.selectedShipId = FLEET[0].id;
         state.lastMessage = "Tablero limpio. Coloca tus 5 barcos.";
         render();
     }
 
-    function randomizePlayerFleet(player) {
-        state.players[player] = createPlayerData();
+    function randomizeCurrentSetupFleet() {
+        const fresh = createPlayerData();
 
         for (const def of FLEET) {
             let placed = false;
@@ -181,14 +312,20 @@ window.BattleshipGame = (() => {
                 const row = Math.floor(Math.random() * maxRow);
                 const col = Math.floor(Math.random() * maxCol);
 
-                if (placeShip(player, def.id, row, col, orientation)) {
+                if (placeShip(fresh, def.id, row, col, orientation)) {
                     placed = true;
                     break;
                 }
             }
             if (!placed) {
-                return randomizePlayerFleet(player);
+                return randomizeCurrentSetupFleet();
             }
+        }
+
+        if (isOnlineMode()) {
+            localDraft = fresh;
+        } else {
+            state.players[state.currentPlayer] = fresh;
         }
 
         state.selectedShipId = null;
@@ -197,12 +334,12 @@ window.BattleshipGame = (() => {
     }
 
     function handleSetupCellClick(row, col) {
-        const player = state.currentPlayer;
-        const cell = state.players[player].board[row][col];
+        const playerData = getSetupTargetData();
+        const cell = playerData.board[row][col];
 
         if (cell.shipId && !state.selectedShipId) {
             const picked = cell.shipId;
-            removeShip(player, picked);
+            removeShip(playerData, picked);
             state.selectedShipId = picked;
             const def = getShipDef(picked);
             state.lastMessage = `Reposicionando ${def.icon} ${def.name} (${def.size} casillas).`;
@@ -210,21 +347,21 @@ window.BattleshipGame = (() => {
             return;
         }
 
-        const targetShipId = state.selectedShipId || getNextUnplacedShipId(player);
+        const targetShipId = state.selectedShipId || getNextUnplacedShipId(playerData);
         if (!targetShipId) {
             UI.showNotification("Ya colocaste los 5 barcos. Confirma o toca un barco para moverlo.");
             return;
         }
 
         const def = getShipDef(targetShipId);
-        const ok = placeShip(player, targetShipId, row, col, state.orientation);
+        const ok = placeShip(playerData, targetShipId, row, col, state.orientation);
 
         if (!ok) {
             UI.showNotification(`No cabe ${def.name} aquí (${state.orientation === "H" ? "Horizontal" : "Vertical"})`);
             return;
         }
 
-        state.selectedShipId = getNextUnplacedShipId(player);
+        state.selectedShipId = getNextUnplacedShipId(playerData);
         if (state.selectedShipId) {
             const nextDef = getShipDef(state.selectedShipId);
             state.lastMessage = `Coloca ${nextDef.icon} ${nextDef.name} (${nextDef.size} casillas).`;
@@ -234,12 +371,47 @@ window.BattleshipGame = (() => {
         render();
     }
 
-    function confirmFleet() {
-        if (!isFleetComplete(state.currentPlayer)) {
+    async function confirmFleet() {
+        const playerData = getSetupTargetData();
+        if (!isFleetComplete(playerData)) {
             UI.showNotification("Coloca los 5 barcos antes de confirmar");
             return;
         }
 
+        if (isOnlineMode()) {
+            const me = getMyRole();
+            const enemy = getOpponent(me);
+            const ref = window.FirebaseRef("game/battleship");
+            if (!ref) return;
+
+            const updates = {};
+            updates[`players/${me}`] = playerData;
+            updates[`ready/${me}`] = true;
+
+            try {
+                await ref.update(updates);
+                Presence.logActivity(`⚓ ${capitalize(me)} confirmó su flota`);
+
+                /* Revisar si el otro jugador ya confirmó para iniciar batalla automáticamente */
+                const readySnap = await ref.child("ready").once("value");
+                const readyVal = readySnap.val() || {};
+                if (readyVal.novio && readyVal.novia) {
+                    await ref.update({
+                        phase: "battle",
+                        currentPlayer: "novio",
+                        lastMessage: "¡Ambas flotas listas! Empieza ❤️ Novio."
+                    });
+                    Presence.logActivity("🚢 ¡Empieza la batalla de Hundir la Flota!");
+                } else {
+                    UI.showNotification(`✅ Flota lista. Esperando a ${capitalize(enemy)}...`);
+                }
+            } catch {
+                UI.showNotification("❌ No se pudo guardar tu flota");
+            }
+            return;
+        }
+
+        /* Modo local (un solo dispositivo) */
         if (state.currentPlayer === "novio") {
             UI.addActivity("⚓ Novio confirmó su flota");
             state.phase = "handoff";
@@ -279,7 +451,7 @@ window.BattleshipGame = (() => {
             state.selectedShipId = FLEET[0].id;
             state.lastMessage = "Coloca tus 5 barcos en el tablero o usa Aleatorio.";
         } else {
-            state.lastMessage = `Radar listo. Toca una casilla enemiga para disparar.`;
+            state.lastMessage = "Radar listo. Toca una casilla enemiga para disparar.";
         }
 
         render();
@@ -287,9 +459,19 @@ window.BattleshipGame = (() => {
     }
 
     function handleFire(row, col) {
-        if (state.phase !== "battle" || state.gameOver || state.awaitingTurnPass) return;
+        if (state.phase !== "battle" || state.gameOver) return;
 
-        const attacker = state.currentPlayer;
+        if (isOnlineMode()) {
+            const me = getMyRole();
+            if (state.currentPlayer !== me) {
+                UI.showNotification(`⏳ Espera el turno de ${capitalize(state.currentPlayer)}`);
+                return;
+            }
+        } else if (state.awaitingTurnPass) {
+            return;
+        }
+
+        const attacker = isOnlineMode() ? getMyRole() : state.currentPlayer;
         const defender = getOpponent(attacker);
         const defenderData = state.players[defender];
         const cell = defenderData.board[row][col];
@@ -298,6 +480,10 @@ window.BattleshipGame = (() => {
 
         cell.hit = true;
         const coord = `${COL_LABELS[col]}${row + 1}`;
+        let nextPlayer = attacker;
+        let nextPhase = "battle";
+        let nextWinner = null;
+        let message = "";
 
         if (cell.shipId) {
             const ship = defenderData.ships[cell.shipId];
@@ -306,27 +492,52 @@ window.BattleshipGame = (() => {
 
             if (ship.hits >= def.size) {
                 ship.sunk = true;
-                state.lastMessage = `☠️ ¡${coord}: Hundiste el ${def.name}! Disparas de nuevo.`;
-                UI.addActivity(`☠️ ${capitalize(attacker)} hundió el ${def.name} (${coord})`);
+                message = `☠️ ${capitalize(attacker)} hundió el ${def.name} en ${coord}. ¡Dispara de nuevo!`;
+                Presence.logActivity(`☠️ ${capitalize(attacker)} hundió el ${def.name} (${coord})`);
                 UI.showNotification(`☠️ ¡${def.name} hundido!`);
             } else {
-                state.lastMessage = `💥 ¡Impacto en ${coord}! Disparas de nuevo.`;
-                UI.addActivity(`💥 ${capitalize(attacker)} impactó en ${coord}`);
+                message = `💥 ¡Impacto de ${capitalize(attacker)} en ${coord}! Dispara de nuevo.`;
+                Presence.logActivity(`💥 ${capitalize(attacker)} impactó en ${coord}`);
             }
 
             if (getRemainingShipsCount(defender) === 0) {
                 state.gameOver = true;
-                state.phase = "finished";
-                state.winner = attacker;
-                state.lastMessage = `🏆 ¡${playerLabel(attacker)} hundió toda la flota enemiga!`;
-                GameManager.declareWinner(attacker);
-                render();
-                return;
+                nextPhase = "finished";
+                nextWinner = attacker;
+                message = `🏆 ¡${playerLabel(attacker)} hundió toda la flota enemiga!`;
             }
         } else {
-            state.awaitingTurnPass = true;
-            state.lastMessage = `🌊 Agua en ${coord}. Pulsa "Pasar turno" para continuar.`;
-            UI.addActivity(`🌊 ${capitalize(attacker)} disparó al agua en ${coord}`);
+            if (isOnlineMode()) {
+                nextPlayer = defender;
+                message = `🌊 ${capitalize(attacker)} disparó al agua en ${coord}. Turno de ${playerLabel(defender)}.`;
+            } else {
+                state.awaitingTurnPass = true;
+                message = `🌊 Agua en ${coord}. Pulsa "Pasar turno" para continuar.`;
+            }
+            Presence.logActivity(`🌊 ${capitalize(attacker)} disparó al agua en ${coord}`);
+        }
+
+        state.lastMessage = message;
+        state.phase = nextPhase;
+        state.winner = nextWinner;
+        state.currentPlayer = nextPlayer;
+
+        if (isOnlineMode()) {
+            const ref = window.FirebaseRef("game/battleship");
+            if (ref) {
+                const updates = {};
+                updates[`players/${defender}`] = defenderData;
+                updates.currentPlayer = nextPlayer;
+                updates.phase = nextPhase;
+                updates.winner = nextWinner;
+                updates.lastMessage = message;
+                ref.update(updates).catch(() => {});
+                Presence.markActivity();
+            }
+        }
+
+        if (nextWinner) {
+            GameManager.declareWinner(nextWinner);
         }
 
         render();
@@ -346,9 +557,22 @@ window.BattleshipGame = (() => {
     }
 
     function updateGlobalStatus() {
-        if (state.gameOver) return;
+        if (state.gameOver && state.winner) {
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            return;
+        }
 
         if (state.phase === "setup") {
+            if (isOnlineMode()) {
+                const me = getMyRole();
+                const enemy = getOpponent(me);
+                if (state.ready[me]) {
+                    GameManager.setCustomStatus(`⏳ Esperando flota de ${playerLabel(enemy)}`);
+                } else {
+                    GameManager.setCustomStatus(`⚓ Coloca tu flota (${playerLabel(me)})`);
+                }
+                return;
+            }
             GameManager.setCustomStatus(`⚓ Preparación: ${playerLabel(state.currentPlayer)}`);
             return;
         }
@@ -358,7 +582,7 @@ window.BattleshipGame = (() => {
             return;
         }
 
-        if (state.awaitingTurnPass) {
+        if (!isOnlineMode() && state.awaitingTurnPass) {
             GameManager.setCustomStatus(`🌊 Agua — Pasa el turno a ${playerLabel(getOpponent(state.currentPlayer))}`);
             return;
         }
@@ -376,7 +600,11 @@ window.BattleshipGame = (() => {
         wrapper.className = "bs-wrapper";
 
         if (state.phase === "setup") {
-            renderSetupPhase(wrapper);
+            if (isOnlineMode() && state.ready[getMyRole()]) {
+                renderWaitingSetupPhase(wrapper);
+            } else {
+                renderSetupPhase(wrapper);
+            }
         } else if (state.phase === "handoff") {
             renderHandoffPhase(wrapper);
         } else if (state.phase === "battle") {
@@ -457,11 +685,56 @@ window.BattleshipGame = (() => {
         return grid;
     }
 
-    function renderSetupPhase(wrapper) {
-        const player = state.currentPlayer;
-        const playerData = state.players[player];
+    function renderWaitingSetupPhase(wrapper) {
+        const me = getMyRole();
+        const enemy = getOpponent(me);
+        const myData = state.players[me];
 
-        wrapper.appendChild(createBanner(state.lastMessage));
+        const waitingBox = document.createElement("div");
+        waitingBox.className = "bs-handoff";
+
+        const title = document.createElement("h3");
+        title.textContent = "✅ Tu flota está lista";
+
+        const subtitle = document.createElement("p");
+        subtitle.textContent = `Esperando a que ${playerLabel(enemy)} confirme sus 5 barcos...`;
+
+        waitingBox.appendChild(title);
+        waitingBox.appendChild(subtitle);
+        wrapper.appendChild(waitingBox);
+
+        const boardTitle = document.createElement("div");
+        boardTitle.className = "bs-board-title";
+        boardTitle.textContent = `🛡️ Tu flota (${playerLabel(me)})`;
+        wrapper.appendChild(boardTitle);
+
+        wrapper.appendChild(
+            createGridElement(myData.board, {
+                showShips: true,
+                interactive: false,
+                disableHit: true,
+                onCellClick: null,
+                labelPrefix: "Tu flota",
+                playerShips: myData.ships
+            })
+        );
+
+        const controls = document.createElement("div");
+        controls.className = "bs-controls";
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "button secondary-button";
+        resetBtn.textContent = "🔄 Reiniciar Partida";
+        resetBtn.addEventListener("click", resetGame);
+        controls.appendChild(resetBtn);
+        wrapper.appendChild(controls);
+    }
+
+    function renderSetupPhase(wrapper) {
+        const activeRole = isOnlineMode() ? getMyRole() : state.currentPlayer;
+        const playerData = getSetupTargetData();
+
+        wrapper.appendChild(createBanner(state.lastMessage || "Coloca tus 5 barcos en el tablero o usa Aleatorio."));
 
         const shipBar = document.createElement("div");
         shipBar.className = "bs-ship-list";
@@ -479,7 +752,7 @@ window.BattleshipGame = (() => {
             pill.textContent = `${def.icon} ${def.name} (${def.size})${placed ? " ✓" : ""}`;
             pill.addEventListener("click", () => {
                 if (placed) {
-                    removeShip(player, def.id);
+                    removeShip(playerData, def.id);
                 }
                 state.selectedShipId = def.id;
                 state.lastMessage = `Seleccionado: ${def.icon} ${def.name} (${def.size} casillas). Toca el tablero.`;
@@ -507,13 +780,13 @@ window.BattleshipGame = (() => {
         randomBtn.type = "button";
         randomBtn.className = "button secondary-button";
         randomBtn.textContent = "🎲 Aleatorio";
-        randomBtn.addEventListener("click", () => randomizePlayerFleet(player));
+        randomBtn.addEventListener("click", randomizeCurrentSetupFleet);
 
         const clearBtn = document.createElement("button");
         clearBtn.type = "button";
         clearBtn.className = "button secondary-button";
         clearBtn.textContent = "🗑️ Limpiar";
-        clearBtn.addEventListener("click", () => clearPlayerFleet(player));
+        clearBtn.addEventListener("click", clearCurrentSetupFleet);
 
         tools.appendChild(orientBtn);
         tools.appendChild(randomBtn);
@@ -537,8 +810,8 @@ window.BattleshipGame = (() => {
         const confirmBtn = document.createElement("button");
         confirmBtn.type = "button";
         confirmBtn.className = "button primary-button";
-        confirmBtn.textContent = `✅ Confirmar Flota de ${capitalize(player)}`;
-        confirmBtn.disabled = !isFleetComplete(player);
+        confirmBtn.textContent = `✅ Confirmar Flota de ${capitalize(activeRole)}`;
+        confirmBtn.disabled = !isFleetComplete(playerData);
         confirmBtn.addEventListener("click", confirmFleet);
 
         footer.appendChild(confirmBtn);
@@ -585,21 +858,24 @@ window.BattleshipGame = (() => {
     }
 
     function renderBattlePhase(wrapper) {
-        const attacker = state.currentPlayer;
-        const defender = getOpponent(attacker);
+        const viewer = isOnlineMode() ? getMyRole() : state.currentPlayer;
+        const opponent = getOpponent(viewer);
+        const canShoot = isOnlineMode()
+            ? (state.currentPlayer === viewer)
+            : !state.awaitingTurnPass;
 
         wrapper.appendChild(renderFleetStatusBar());
-        wrapper.appendChild(createBanner(state.lastMessage));
+        wrapper.appendChild(createBanner(state.lastMessage || "Selecciona una casilla del radar enemigo."));
 
         const sectionTitle = document.createElement("div");
         sectionTitle.className = "bs-board-title";
         sectionTitle.textContent = state.showOwnBoard
-            ? `🛡️ Tu flota (${playerLabel(attacker)})`
-            : `🎯 Radar enemigo (${playerLabel(defender)})`;
+            ? `🛡️ Tu flota (${playerLabel(viewer)})`
+            : `🎯 Radar enemigo (${playerLabel(opponent)})`;
         wrapper.appendChild(sectionTitle);
 
         if (state.showOwnBoard) {
-            const ownData = state.players[attacker];
+            const ownData = state.players[viewer];
             wrapper.appendChild(
                 createGridElement(ownData.board, {
                     showShips: true,
@@ -611,11 +887,11 @@ window.BattleshipGame = (() => {
                 })
             );
         } else {
-            const enemyData = state.players[defender];
+            const enemyData = state.players[opponent];
             wrapper.appendChild(
                 createGridElement(enemyData.board, {
                     showShips: false,
-                    interactive: !state.awaitingTurnPass,
+                    interactive: canShoot,
                     disableHit: true,
                     onCellClick: handleFire,
                     labelPrefix: "Disparar a",
@@ -627,11 +903,11 @@ window.BattleshipGame = (() => {
         const controls = document.createElement("div");
         controls.className = "bs-controls";
 
-        if (state.awaitingTurnPass) {
+        if (!isOnlineMode() && state.awaitingTurnPass) {
             const nextBtn = document.createElement("button");
             nextBtn.type = "button";
             nextBtn.className = "button primary-button";
-            nextBtn.textContent = `➡️ Pasar turno a ${playerLabel(defender)}`;
+            nextBtn.textContent = `➡️ Pasar turno a ${playerLabel(opponent)}`;
             nextBtn.addEventListener("click", passBattleTurn);
             controls.appendChild(nextBtn);
         }
@@ -703,11 +979,22 @@ window.BattleshipGame = (() => {
     }
 
     function resetGame() {
-        init();
+        resetState();
+        if (isOnlineMode()) {
+            const ref = window.FirebaseRef("game/battleship");
+            if (ref) {
+                ref.set(buildFreshRemoteState()).catch(() => {});
+            }
+            Presence.logActivity("🚢 Nueva partida de Hundir la Flota");
+            return;
+        }
+        render();
+        updateGlobalStatus();
         UI.addActivity("🚢 Nueva partida de Hundir la Flota");
     }
 
     function destroy() {
+        detachRealtime();
         const container = GameManager.getContainer();
         if (container) container.replaceChildren();
     }
@@ -716,6 +1003,7 @@ window.BattleshipGame = (() => {
         return JSON.parse(JSON.stringify({
             phase: state.phase,
             currentPlayer: state.currentPlayer,
+            ready: state.ready,
             awaitingTurnPass: state.awaitingTurnPass,
             gameOver: state.gameOver,
             winner: state.winner,
@@ -729,6 +1017,7 @@ window.BattleshipGame = (() => {
     return {
         displayName: "Hundir la Flota",
         init,
+        connectRealtime,
         resetGame,
         destroy,
         getState

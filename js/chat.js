@@ -1,20 +1,28 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
-chat.js
+LOVEPLAY v1.0
+chat.js — Chat cifrado AES-256 en tiempo real con Firebase
 ========================================================== */
 
 window.Chat = (() => {
 
     const state = {
-        messages: []
+        messages: [],
+        listening: false
     };
 
-    function createMessage(sender, text) {
+    const seenIds = new Set();
+    let chatQuery = null;
+    let chatRef = null;
+    let childAddedHandler = null;
+    let clearWatcher = null;
+    let joinedAt = 0;
+
+    function createMessage(sender, text, id, timestamp) {
         return {
-            id: LoveCrypto.generateId(),
+            id: id || LoveCrypto.generateId(),
             sender,
             text,
-            timestamp: Date.now()
+            timestamp: timestamp || Date.now()
         };
     }
 
@@ -28,6 +36,89 @@ window.Chat = (() => {
 
         return true;
     }
+
+    /* ======================================================
+       ESCUCHA EN TIEMPO REAL
+    ====================================================== */
+
+    function startListening() {
+        if (!window.isFirebaseOnline() || state.listening) return;
+
+        stopListening();
+        state.messages = [];
+        seenIds.clear();
+        UI.clearChat();
+
+        joinedAt = Date.now();
+        chatRef = window.FirebaseRef("chat");
+        chatQuery = chatRef.limitToLast(AppConfig.MAX_CHAT_MESSAGES);
+
+        childAddedHandler = snapshot => {
+            const key = snapshot.key;
+            const data = snapshot.val();
+            if (!key || !data || seenIds.has(key)) return;
+            seenIds.add(key);
+
+            handleIncomingFirebaseMessage(key, data);
+        };
+
+        clearWatcher = snapshot => {
+            if (snapshot.val() === null && state.messages.length > 0) {
+                state.messages = [];
+                seenIds.clear();
+                UI.clearChat();
+            }
+        };
+
+        chatQuery.on("child_added", childAddedHandler);
+        chatRef.on("value", clearWatcher);
+        state.listening = true;
+    }
+
+    function stopListening() {
+        if (chatQuery && childAddedHandler) {
+            chatQuery.off("child_added", childAddedHandler);
+        }
+        if (chatRef && clearWatcher) {
+            chatRef.off("value", clearWatcher);
+        }
+        chatQuery = null;
+        chatRef = null;
+        childAddedHandler = null;
+        clearWatcher = null;
+        state.listening = false;
+    }
+
+    async function handleIncomingFirebaseMessage(key, data) {
+        const sender = data.sender;
+        if (sender !== "novio" && sender !== "novia") return;
+        if (!data.encrypted || !LoveCrypto.isReady()) return;
+
+        try {
+            const plainText = await LoveCrypto.decrypt(data.encrypted);
+            if (!validateMessage(plainText)) return;
+
+            const cleanText = plainText.trim();
+            const timestamp = typeof data.timestamp === "number" ? data.timestamp : Date.now();
+            const isHistorical = timestamp < (joinedAt - 1500);
+
+            const message = createMessage(sender, cleanText, key, timestamp);
+            state.messages.push({ ...message, encrypted: data.encrypted });
+            trimHistory();
+
+            UI.addUserMessage(sender, cleanText, timestamp, {
+                silentBadge: isHistorical
+            });
+        } catch {
+            if (AppConfig.DEBUG_MODE) {
+                console.warn("No se pudo descifrar un mensaje antiguo");
+            }
+        }
+    }
+
+    /* ======================================================
+       ENVÍO DE MENSAJES (CIFRADOS AES-GCM)
+    ====================================================== */
 
     async function sendMessage(text) {
         if (!Room.isInRoom()) return false;
@@ -45,13 +136,29 @@ window.Chat = (() => {
         const cleanText = text.trim();
         const sender = Room.getCurrentUser();
         const encrypted = await LoveCrypto.encrypt(cleanText);
+
+        if (window.isFirebaseOnline()) {
+            try {
+                /* Se muestra al confirmarse por child_added para evitar duplicados */
+                await window.FirebaseRef("chat").push({
+                    sender,
+                    encrypted,
+                    timestamp: window.FirebaseServerTimestamp()
+                });
+                Presence.markActivity();
+                return true;
+            } catch {
+                UI.showNotification("❌ No se pudo enviar el mensaje");
+                return false;
+            }
+        }
+
+        /* Modo local sin conexión */
         const message = createMessage(sender, cleanText);
-
         state.messages.push({ ...message, encrypted });
-
         trimHistory();
 
-        UI.addUserMessage(sender, cleanText);
+        UI.addUserMessage(sender, cleanText, message.timestamp);
         UI.addActivity(`${capitalize(sender)} envió un mensaje`);
 
         return true;
@@ -72,7 +179,7 @@ window.Chat = (() => {
 
             trimHistory();
 
-            UI.addUserMessage(sender, cleanText);
+            UI.addUserMessage(sender, cleanText, message.timestamp);
 
             return true;
         } catch {
@@ -89,6 +196,7 @@ window.Chat = (() => {
 
     function clearHistory() {
         state.messages = [];
+        seenIds.clear();
         UI.clearChat();
     }
 
@@ -98,7 +206,6 @@ window.Chat = (() => {
 
     function sendSystemMessage(text) {
         UI.addSystemMessage(text);
-        UI.addActivity(text);
     }
 
     function capitalize(value) {
@@ -109,11 +216,14 @@ window.Chat = (() => {
     function getState() {
         return JSON.parse(JSON.stringify({
             count: state.messages.length,
+            listening: state.listening,
             messages: state.messages
         }));
     }
 
     return {
+        startListening,
+        stopListening,
         sendMessage,
         receiveMessage,
         sendSystemMessage,

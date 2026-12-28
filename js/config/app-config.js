@@ -6,7 +6,7 @@ app-config.js
 window.AppConfig = {
 
     APP_NAME: "LovePlay",
-    APP_VERSION: "0.3-beta",
+    APP_VERSION: "1.0",
     ENVIRONMENT: "production",
 
     /* Hash PBKDF2-SHA256 de la contraseña de acceso (nunca en texto plano).
@@ -19,6 +19,7 @@ window.AppConfig = {
     LOGIN_LOCKOUT_SECONDS: 30,
 
     ROOM_NAME: "Sala Principal",
+    FIREBASE_ROOM_PATH: "rooms/main",
     ROOM_RESET_MINUTES: 7,
     MAX_USERS: 2,
 

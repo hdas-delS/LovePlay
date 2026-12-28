@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
-games/memory.js — Memorama (16 pares / 32 cartas)
+LOVEPLAY v1.0
+games/memory.js — Memorama (16 pares / 32 cartas) en tiempo real
 ========================================================== */
 
 window.MemoryGame = (() => {
@@ -21,10 +21,15 @@ window.MemoryGame = (() => {
         matchedPairs: 0,
         currentPlayer: "novio",
         gameOver: false,
+        winner: null,
+        draw: false,
+        locked: false,
         score: { novio: 0, novia: 0 }
     };
 
     let pendingTimeout = null;
+    let gameRef = null;
+    let valueHandler = null;
 
     function clearPendingTimeout() {
         if (pendingTimeout !== null) {
@@ -33,29 +38,109 @@ window.MemoryGame = (() => {
         }
     }
 
-    function init() {
-        resetState();
-        createBoard();
-        renderBoard();
-        updateStatus();
-    }
-
-    function resetState() {
-        clearPendingTimeout();
-        state.cards = shuffle([...SYMBOLS]);
-        state.flippedCards = [];
-        state.matchedPairs = 0;
-        state.currentPlayer = "novio";
-        state.gameOver = false;
-        state.score = { novio: 0, novia: 0 };
-    }
-
-    function createBoard() {
-        state.cards = state.cards.map(symbol => ({
+    function buildFreshDeck() {
+        return shuffle([...SYMBOLS]).map(symbol => ({
             symbol,
             flipped: false,
             matched: false
         }));
+    }
+
+    function buildInitialPayload() {
+        return {
+            cards: buildFreshDeck(),
+            flippedCards: [],
+            matchedPairs: 0,
+            currentPlayer: "novio",
+            gameOver: false,
+            winner: null,
+            draw: false,
+            locked: false,
+            score: { novio: 0, novia: 0 }
+        };
+    }
+
+    function applyState(raw) {
+        const src = raw || buildInitialPayload();
+        const rawCards = Array.isArray(src.cards) ? src.cards : buildFreshDeck();
+        state.cards = rawCards.map(c => ({
+            symbol: c && c.symbol ? c.symbol : "❤️",
+            flipped: Boolean(c && c.flipped),
+            matched: Boolean(c && c.matched)
+        }));
+        state.flippedCards = Array.isArray(src.flippedCards) ? src.flippedCards : [];
+        state.matchedPairs = typeof src.matchedPairs === "number" ? src.matchedPairs : 0;
+        state.currentPlayer = src.currentPlayer === "novia" ? "novia" : "novio";
+        state.gameOver = Boolean(src.gameOver);
+        state.winner = src.winner || null;
+        state.draw = Boolean(src.draw);
+        state.locked = Boolean(src.locked);
+        state.score = {
+            novio: (src.score && typeof src.score.novio === "number") ? src.score.novio : 0,
+            novia: (src.score && typeof src.score.novia === "number") ? src.score.novia : 0
+        };
+    }
+
+    function syncToFirebase() {
+        if (!GameManager.isOnlineMultiplayer()) return;
+        const ref = window.FirebaseRef("game/memory");
+        if (!ref) return;
+        ref.set({
+            cards: state.cards,
+            flippedCards: state.flippedCards,
+            matchedPairs: state.matchedPairs,
+            currentPlayer: state.currentPlayer,
+            gameOver: state.gameOver,
+            winner: state.winner,
+            draw: state.draw,
+            locked: state.locked,
+            score: state.score
+        }).catch(() => {});
+        Presence.markActivity();
+    }
+
+    function connectRealtime() {
+        detachRealtime();
+        if (!GameManager.isOnlineMultiplayer()) return;
+
+        gameRef = window.FirebaseRef("game/memory");
+        if (!gameRef) return;
+
+        valueHandler = snapshot => {
+            const val = snapshot.val();
+            if (!val || !Array.isArray(val.cards) || val.cards.length !== SYMBOLS.length) {
+                applyState(buildInitialPayload());
+                syncToFirebase();
+                renderBoard();
+                updateStatus();
+                return;
+            }
+            applyState(val);
+            renderBoard();
+            updateStatus();
+        };
+
+        gameRef.on("value", valueHandler);
+    }
+
+    function detachRealtime() {
+        if (gameRef && valueHandler) {
+            gameRef.off("value", valueHandler);
+        }
+        gameRef = null;
+        valueHandler = null;
+    }
+
+    function init() {
+        resetState();
+        renderBoard();
+        updateStatus();
+        connectRealtime();
+    }
+
+    function resetState() {
+        clearPendingTimeout();
+        applyState(buildInitialPayload());
     }
 
     function renderBoard() {
@@ -131,7 +216,12 @@ window.MemoryGame = (() => {
 
     function flipCard(index) {
         if (state.gameOver) return;
-        if (pendingTimeout !== null) return;
+        if (state.locked || pendingTimeout !== null) return;
+
+        if (!GameManager.isMyTurn(state.currentPlayer)) {
+            UI.showNotification(`⏳ Espera el turno de ${capitalize(state.currentPlayer)}`);
+            return;
+        }
 
         const card = state.cards[index];
         if (!card || card.flipped || card.matched) return;
@@ -140,7 +230,12 @@ window.MemoryGame = (() => {
         card.flipped = true;
         state.flippedCards.push(index);
 
+        if (state.flippedCards.length === 2) {
+            state.locked = true;
+        }
+
         renderBoard();
+        syncToFirebase();
 
         if (state.flippedCards.length === 2) {
             pendingTimeout = setTimeout(() => {
@@ -157,6 +252,8 @@ window.MemoryGame = (() => {
 
         if (!first || !second) {
             state.flippedCards = [];
+            state.locked = false;
+            syncToFirebase();
             return;
         }
 
@@ -166,7 +263,9 @@ window.MemoryGame = (() => {
             state.score[state.currentPlayer]++;
             state.matchedPairs++;
 
-            UI.addActivity(`🧠 ${capitalize(state.currentPlayer)} encontró una pareja (${state.matchedPairs}/${TOTAL_PAIRS})`);
+            Presence.logActivity(
+                `🧠 ${capitalize(state.currentPlayer)} encontró una pareja (${state.matchedPairs}/${TOTAL_PAIRS})`
+            );
         } else {
             first.flipped = false;
             second.flipped = false;
@@ -174,9 +273,19 @@ window.MemoryGame = (() => {
         }
 
         state.flippedCards = [];
+        state.locked = false;
 
+        const ended = checkGameEnd();
         renderBoard();
-        if (!checkGameEnd()) {
+        syncToFirebase();
+
+        if (ended) {
+            if (state.winner) {
+                GameManager.declareWinner(state.winner);
+            } else if (state.draw) {
+                GameManager.declareDraw();
+            }
+        } else {
             updateStatus();
         }
     }
@@ -187,16 +296,16 @@ window.MemoryGame = (() => {
         state.gameOver = true;
 
         if (state.score.novio > state.score.novia) {
-            GameManager.declareWinner("novio");
+            state.winner = "novio";
             return true;
         }
 
         if (state.score.novia > state.score.novio) {
-            GameManager.declareWinner("novia");
+            state.winner = "novia";
             return true;
         }
 
-        GameManager.declareDraw();
+        state.draw = true;
         return true;
     }
 
@@ -205,6 +314,25 @@ window.MemoryGame = (() => {
     }
 
     function updateStatus() {
+        if (state.winner) {
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            return;
+        }
+        if (state.draw) {
+            GameManager.setCustomStatus("🤝 Empate");
+            return;
+        }
+
+        if (GameManager.isOnlineMultiplayer()) {
+            const me = Room.getCurrentUser();
+            if (me === state.currentPlayer) {
+                GameManager.setCustomStatus(`🧠 Tu turno (${state.matchedPairs}/${TOTAL_PAIRS})`);
+            } else {
+                GameManager.setCustomStatus(`⏳ Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`);
+            }
+            return;
+        }
+
         GameManager.setCustomStatus(`🧠 Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`);
     }
 
@@ -221,12 +349,16 @@ window.MemoryGame = (() => {
     }
 
     function resetGame() {
-        init();
-        UI.addActivity("🧠 Nueva partida de Memorama (16 pares)");
+        resetState();
+        renderBoard();
+        updateStatus();
+        syncToFirebase();
+        Presence.logActivity("🧠 Nueva partida de Memorama (16 pares)");
     }
 
     function destroy() {
         clearPendingTimeout();
+        detachRealtime();
         const container = GameManager.getContainer();
         if (container) container.replaceChildren();
     }
@@ -238,6 +370,8 @@ window.MemoryGame = (() => {
             matchedPairs: state.matchedPairs,
             currentPlayer: state.currentPlayer,
             gameOver: state.gameOver,
+            winner: state.winner,
+            draw: state.draw,
             score: state.score
         }));
     }
@@ -245,6 +379,7 @@ window.MemoryGame = (() => {
     return {
         displayName: "Memorama (16 pares)",
         init,
+        connectRealtime,
         resetGame,
         destroy,
         getState

@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
-room.js
+LOVEPLAY v1.0
+room.js — Acceso, identidad y entrada/salida sincronizada
 ========================================================== */
 
 window.Room = (() => {
@@ -60,6 +60,12 @@ window.Room = (() => {
         state.lockoutUntil = 0;
         state.authenticated = true;
 
+        /* Esperar a Firebase (si está disponible) y escuchar presencia en pantalla de identidad */
+        if (window.FirebaseReady) {
+            await window.FirebaseReady;
+        }
+        Presence.startListening();
+
         return true;
     }
 
@@ -84,36 +90,54 @@ window.Room = (() => {
         return state.currentUser !== null;
     }
 
-    function joinRoom() {
+    async function joinRoom() {
         if (!state.authenticated) return false;
         if (!state.currentUser) return false;
 
-        if (Presence.isRoomFull() && !Presence.hasUser(state.currentUser)) {
-            UI.showNotification("La sala está llena");
-            return false;
+        if (window.FirebaseReady) {
+            await window.FirebaseReady;
         }
 
-        const joined = Presence.addUser(state.currentUser);
+        Presence.startListening();
 
-        if (!joined) return false;
+        /* Si la sala llevó más de 7 min vacía, reiniciar antes de entrar (conservando marcador) */
+        await Presence.checkStaleRoomAndReset();
+
+        const joined = await Presence.addUser(state.currentUser);
+        if (!joined) {
+            state.currentUser = null;
+            return false;
+        }
 
         state.roomJoined = true;
 
         UI.showScreen("room");
-        UI.addActivity(`${capitalize(state.currentUser)} entró a la sala`);
+        UI.showTab("games");
+
+        Presence.startActivityListening();
+        Chat.startListening();
+        GameManager.startListening();
+
+        Presence.logActivity(`${capitalize(state.currentUser)} entró a la sala`);
         UI.addSystemMessage(`${capitalize(state.currentUser)} se conectó ❤️`);
         UI.showNotification("Bienvenido a LovePlay");
 
         return true;
     }
 
-    function leaveRoom() {
+    async function leaveRoom() {
         if (!state.roomJoined) return;
 
-        Presence.removeUser(state.currentUser);
+        const leavingUser = state.currentUser;
 
-        UI.addActivity(`${capitalize(state.currentUser)} salió de la sala`);
-        UI.addSystemMessage(`${capitalize(state.currentUser)} se desconectó`);
+        Presence.logActivity(`${capitalize(leavingUser)} salió de la sala`);
+
+        Chat.stopListening();
+        GameManager.stopListening();
+        Presence.stopActivityListening();
+
+        await Presence.removeUser(leavingUser);
+        Presence.stopListening();
 
         LoveCrypto.destroyKey();
         clearSession();
@@ -122,6 +146,7 @@ window.Room = (() => {
         state.currentUser = null;
         state.authenticated = false;
 
+        UI.clearChat();
         UI.showScreen("access");
     }
 
