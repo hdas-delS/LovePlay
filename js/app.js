@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
+LOVEPLAY v0.3-beta
 app.js
 ========================================================== */
 
@@ -10,6 +10,7 @@ window.App = (() => {
         accessForm: document.getElementById("access-form"),
         accessPassword: document.getElementById("access-password"),
         accessSubmit: document.querySelector("#access-form button[type='submit']"),
+        togglePasswordButton: document.getElementById("btn-toggle-password"),
 
         novioButton: document.getElementById("btn-novio"),
         noviaButton: document.getElementById("btn-novia"),
@@ -19,7 +20,8 @@ window.App = (() => {
 
         leaveButton: document.getElementById("btn-leave-room"),
 
-        gameSelector: document.getElementById("game-selector")
+        gameSelector: document.getElementById("game-selector"),
+        navButtons: Array.from(document.querySelectorAll(".bottom-nav-item"))
     };
 
     let verifyingAccess = false;
@@ -63,12 +65,31 @@ window.App = (() => {
         bindChatEvents();
         bindRoomEvents();
         bindGameEvents();
+        bindNavigationEvents();
+    }
+
+    function setPasswordVisible(visible) {
+        if (!elements.accessPassword || !elements.togglePasswordButton) return;
+        elements.accessPassword.type = visible ? "text" : "password";
+        elements.togglePasswordButton.classList.toggle("is-visible", visible);
+        elements.togglePasswordButton.setAttribute("aria-pressed", visible ? "true" : "false");
+        elements.togglePasswordButton.setAttribute(
+            "aria-label",
+            visible ? "Ocultar contraseña" : "Mostrar contraseña"
+        );
     }
 
     function bindAccessEvents() {
-        if (!elements.accessForm) return;
+        if (elements.accessForm) {
+            elements.accessForm.addEventListener("submit", handleAccess);
+        }
 
-        elements.accessForm.addEventListener("submit", handleAccess);
+        if (elements.togglePasswordButton && elements.accessPassword) {
+            elements.togglePasswordButton.addEventListener("click", () => {
+                const isHidden = elements.accessPassword.type === "password";
+                setPasswordVisible(isHidden);
+            });
+        }
     }
 
     async function handleAccess(event) {
@@ -100,6 +121,7 @@ window.App = (() => {
             if (elements.accessPassword) {
                 elements.accessPassword.value = "";
             }
+            setPasswordVisible(false);
 
             if (!success) {
                 if (!Room.isLockedOut()) {
@@ -130,6 +152,7 @@ window.App = (() => {
 
     function handleIdentity(identity) {
         Room.selectIdentity(identity);
+        UI.showTab("games");
         Room.joinRoom();
     }
 
@@ -160,9 +183,22 @@ window.App = (() => {
     function handleLeaveRoom() {
         Chat.sendSystemMessage("👋 Usuario salió de la sala");
         Room.leaveRoom();
+        UI.resetUnreadChat();
+        setPasswordVisible(false);
         if (elements.accessPassword) {
             elements.accessPassword.value = "";
         }
+    }
+
+    function bindNavigationEvents() {
+        elements.navButtons.forEach(button => {
+            button.addEventListener("click", () => {
+                const targetTab = button.dataset.tab;
+                if (targetTab) {
+                    UI.showTab(targetTab);
+                }
+            });
+        });
     }
 
     /* ======================================================

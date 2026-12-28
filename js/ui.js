@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
+LOVEPLAY v0.3-beta
 ui.js
 ========================================================== */
 
@@ -12,9 +12,11 @@ window.UI = (() => {
         roomScreen: document.getElementById("screen-room"),
 
         roomStatus: document.getElementById("room-status"),
+        headerPresence: document.getElementById("header-presence"),
         usersList: document.getElementById("users-list"),
 
         chatMessages: document.getElementById("chat-messages"),
+        chatBadge: document.getElementById("chat-badge"),
 
         activityFeed: document.getElementById("activity-feed"),
 
@@ -24,8 +26,29 @@ window.UI = (() => {
 
         gameStatus: document.getElementById("game-status"),
 
-        notifications: document.getElementById("notifications")
+        notifications: document.getElementById("notifications"),
+
+        tabPanels: {
+            games: document.getElementById("tab-games"),
+            chat: document.getElementById("tab-chat"),
+            room: document.getElementById("tab-room")
+        },
+
+        navButtons: Array.from(document.querySelectorAll(".bottom-nav-item"))
     };
+
+    let activeTab = "games";
+    let unreadChatCount = 0;
+
+    function formatTime(date = new Date()) {
+        return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function formatUserLabel(user) {
+        if (user === "novio") return "❤️ Novio";
+        if (user === "novia") return "💜 Novia";
+        return user;
+    }
 
     function hideAllScreens() {
         elements.accessScreen?.classList.remove("active-screen");
@@ -45,8 +68,53 @@ window.UI = (() => {
                 break;
             case "room":
                 elements.roomScreen?.classList.add("active-screen");
+                showTab(activeTab);
                 break;
         }
+    }
+
+    function showTab(tabId) {
+        if (!elements.tabPanels[tabId]) return;
+
+        activeTab = tabId;
+
+        Object.entries(elements.tabPanels).forEach(([key, panel]) => {
+            if (!panel) return;
+            panel.classList.toggle("active-tab", key === tabId);
+        });
+
+        elements.navButtons.forEach(button => {
+            const isSelected = button.dataset.tab === tabId;
+            button.classList.toggle("active", isSelected);
+            button.setAttribute("aria-selected", isSelected ? "true" : "false");
+        });
+
+        if (tabId === "chat") {
+            resetUnreadChat();
+            scrollChatToBottom();
+        }
+
+        window.scrollTo(0, 0);
+    }
+
+    function getActiveTab() {
+        return activeTab;
+    }
+
+    function updateChatBadge() {
+        if (!elements.chatBadge) return;
+        if (unreadChatCount <= 0) {
+            elements.chatBadge.textContent = "0";
+            elements.chatBadge.classList.add("hidden");
+            return;
+        }
+        elements.chatBadge.textContent = unreadChatCount > 9 ? "9+" : String(unreadChatCount);
+        elements.chatBadge.classList.remove("hidden");
+    }
+
+    function resetUnreadChat() {
+        unreadChatCount = 0;
+        updateChatBadge();
     }
 
     function updateRoomStatus(text) {
@@ -55,37 +123,105 @@ window.UI = (() => {
     }
 
     function renderUsers(users) {
+        if (elements.headerPresence) {
+            elements.headerPresence.replaceChildren();
+            users.forEach(user => {
+                const chip = document.createElement("span");
+                chip.className = "presence-chip";
+
+                const dot = document.createElement("span");
+                dot.className = "presence-dot";
+                dot.setAttribute("aria-hidden", "true");
+
+                const label = document.createElement("span");
+                label.textContent = user === "novio" ? "Novio" : (user === "novia" ? "Novia" : user);
+
+                chip.appendChild(dot);
+                chip.appendChild(label);
+                elements.headerPresence.appendChild(chip);
+            });
+        }
+
         if (!elements.usersList) return;
 
         elements.usersList.replaceChildren();
 
+        if (!users || users.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "users-empty";
+            empty.textContent = "Nadie conectado todavía";
+            elements.usersList.appendChild(empty);
+            return;
+        }
+
         users.forEach(user => {
             const item = document.createElement("div");
             item.className = "user-item";
-            item.textContent = user;
+
+            const left = document.createElement("div");
+            left.className = "user-item-left";
+
+            const dot = document.createElement("span");
+            dot.className = "presence-dot";
+            dot.setAttribute("aria-hidden", "true");
+
+            const name = document.createElement("span");
+            name.textContent = formatUserLabel(user);
+
+            left.appendChild(dot);
+            left.appendChild(name);
+
+            const status = document.createElement("span");
+            status.className = "user-status-badge";
+            status.textContent = "En línea";
+
+            item.appendChild(left);
+            item.appendChild(status);
             elements.usersList.appendChild(item);
         });
     }
 
     /* ======================================================
-       CHAT (textContent / createTextNode — sin innerHTML)
+       CHAT (burbujas con hora — sin innerHTML)
     ====================================================== */
 
     function addUserMessage(sender, message) {
         if (!elements.chatMessages) return;
 
+        const currentUser = window.Room ? Room.getCurrentUser() : null;
+        const isOwn = currentUser ? sender === currentUser : sender === "novio";
+
         const node = document.createElement("div");
         node.className = "message";
-        node.classList.add(sender === "novio" ? "message-own" : "message-other");
+        node.classList.add(isOwn ? "message-own" : "message-other");
 
-        const senderLabel = document.createElement("strong");
+        const meta = document.createElement("div");
+        meta.className = "message-meta";
+
+        const senderLabel = document.createElement("span");
+        senderLabel.className = "message-sender";
         senderLabel.textContent = sender;
 
-        node.appendChild(senderLabel);
-        node.appendChild(document.createElement("br"));
-        node.appendChild(document.createTextNode(message));
+        const timeLabel = document.createElement("span");
+        timeLabel.className = "message-time";
+        timeLabel.textContent = formatTime();
+
+        meta.appendChild(senderLabel);
+        meta.appendChild(timeLabel);
+
+        const body = document.createElement("div");
+        body.className = "message-text";
+        body.textContent = message;
+
+        node.appendChild(meta);
+        node.appendChild(body);
 
         elements.chatMessages.appendChild(node);
+
+        if (activeTab !== "chat") {
+            unreadChatCount++;
+            updateChatBadge();
+        }
 
         scrollChatToBottom();
     }
@@ -105,6 +241,7 @@ window.UI = (() => {
     function clearChat() {
         if (!elements.chatMessages) return;
         elements.chatMessages.replaceChildren();
+        resetUnreadChat();
     }
 
     function scrollChatToBottom() {
@@ -117,11 +254,7 @@ window.UI = (() => {
 
         const item = document.createElement("div");
         item.className = "activity-item";
-
-        const now = new Date();
-        const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-        item.textContent = `[${time}] ${text}`;
+        item.textContent = `[${formatTime()}] ${text}`;
 
         elements.activityFeed.appendChild(item);
 
@@ -158,6 +291,10 @@ window.UI = (() => {
         notification.setAttribute("role", "status");
         notification.textContent = text;
 
+        while (elements.notifications.children.length >= 2) {
+            elements.notifications.firstElementChild?.remove();
+        }
+
         elements.notifications.appendChild(notification);
 
         setTimeout(() => {
@@ -167,6 +304,9 @@ window.UI = (() => {
 
     return {
         showScreen,
+        showTab,
+        getActiveTab,
+        resetUnreadChat,
         updateRoomStatus,
         renderUsers,
         addUserMessage,

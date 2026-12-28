@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
+LOVEPLAY v0.3-beta
 firebase-config.js
 ========================================================== */
 
@@ -20,42 +20,50 @@ window.FirebaseConfig = {
 INICIALIZACIÓN
 ========================================================== */
 
-firebase.initializeApp(window.FirebaseConfig);
-
 window.FirebaseState = {
-
-    initialized: true,
+    initialized: false,
     connected: false
 };
 
-window.FirebaseDB = firebase.database();
+window.FirebaseDB = null;
 
-/* ==========================================================
-AUTENTICACIÓN ANÓNIMA
-========================================================== */
+if (typeof window.firebase !== "undefined") {
 
-firebase.auth().signInAnonymously()
+    firebase.initializeApp(window.FirebaseConfig);
 
-    .then(() => {
+    window.FirebaseState.initialized = true;
+    window.FirebaseDB = firebase.database();
 
-        window.FirebaseState.connected = true;
+    /* ======================================================
+    AUTENTICACIÓN ANÓNIMA
+    ====================================================== */
 
-        if (window.UI) {
-            UI.showNotification("✅ Firebase conectado");
-        }
+    firebase.auth().signInAnonymously()
 
-        if (window.AppConfig && AppConfig.DEBUG_MODE) {
-            console.log("Firebase: sesión anónima iniciada");
-        }
-    })
+        .then(() => {
 
-    .catch(error => {
+            window.FirebaseState.connected = true;
 
-        if (window.UI) {
-            UI.showNotification("❌ Error de conexión Firebase");
-        }
+            if (window.UI) {
+                UI.showNotification("✅ Firebase conectado");
+            }
 
-        if (window.AppConfig && AppConfig.DEBUG_MODE) {
-            console.error("Firebase auth error:", error);
-        }
-    });
+            if (window.AppConfig && AppConfig.DEBUG_MODE) {
+                console.log("Firebase: sesión anónima iniciada");
+            }
+        })
+
+        .catch(error => {
+
+            if (window.UI) {
+                UI.showNotification("❌ Error de conexión Firebase");
+            }
+
+            if (window.AppConfig && AppConfig.DEBUG_MODE) {
+                console.error("Firebase auth error:", error);
+            }
+        });
+
+} else if (window.AppConfig && AppConfig.DEBUG_MODE) {
+    console.warn("Firebase SDK no disponible (modo sin conexión)");
+}
