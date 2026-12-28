@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 room.js
 ========================================================== */
 
@@ -8,17 +8,59 @@ window.Room = (() => {
     const state = {
         currentUser: null,
         authenticated: false,
-        roomJoined: false
+        roomJoined: false,
+        failedAttempts: 0,
+        lockoutUntil: 0
     };
 
-    function validatePassword(password) {
-        return password === AppConfig.ACCESS_PASSWORD;
+    function getRemainingLockoutSeconds() {
+        const remainingMs = state.lockoutUntil - Date.now();
+        if (remainingMs <= 0) return 0;
+        return Math.ceil(remainingMs / 1000);
     }
 
-    function authenticate(password) {
-        const valid = validatePassword(password);
-        state.authenticated = valid;
-        return valid;
+    function isLockedOut() {
+        return getRemainingLockoutSeconds() > 0;
+    }
+
+    async function authenticate(password) {
+        if (isLockedOut()) {
+            const seconds = getRemainingLockoutSeconds();
+            UI.showNotification(`⏳ Demasiados intentos. Espera ${seconds}s`);
+            return false;
+        }
+
+        if (typeof password !== "string" || password.length === 0) {
+            return false;
+        }
+
+        const valid = await LoveCrypto.verifyPassword(
+            password,
+            AppConfig.ACCESS_PASSWORD_HASH
+        );
+
+        if (!valid) {
+            state.failedAttempts++;
+
+            if (state.failedAttempts >= AppConfig.MAX_LOGIN_ATTEMPTS) {
+                state.lockoutUntil = Date.now() + (AppConfig.LOGIN_LOCKOUT_SECONDS * 1000);
+                state.failedAttempts = 0;
+                UI.showNotification(
+                    `🔒 Acceso bloqueado ${AppConfig.LOGIN_LOCKOUT_SECONDS}s por seguridad`
+                );
+            }
+
+            state.authenticated = false;
+            return false;
+        }
+
+        await LoveCrypto.initialize(password);
+
+        state.failedAttempts = 0;
+        state.lockoutUntil = 0;
+        state.authenticated = true;
+
+        return true;
     }
 
     function isAuthenticated() {
@@ -73,6 +115,9 @@ window.Room = (() => {
         UI.addActivity(`${capitalize(state.currentUser)} salió de la sala`);
         UI.addSystemMessage(`${capitalize(state.currentUser)} se desconectó`);
 
+        LoveCrypto.destroyKey();
+        clearSession();
+
         state.roomJoined = false;
         state.currentUser = null;
         state.authenticated = false;
@@ -97,34 +142,29 @@ window.Room = (() => {
         return value.charAt(0).toUpperCase() + value.slice(1);
     }
 
+    /* Por seguridad, la autenticación no se persiste en localStorage */
     function saveSession() {
-        localStorage.setItem("loveplay-session", JSON.stringify({
-            user: state.currentUser,
-            authenticated: state.authenticated
-        }));
+        return false;
     }
 
     function loadSession() {
-        const raw = localStorage.getItem("loveplay-session");
-        if (!raw) return false;
-
-        try {
-            const data = JSON.parse(raw);
-            state.currentUser = data.user;
-            state.authenticated = data.authenticated;
-            return true;
-        } catch {
-            return false;
-        }
+        clearSession();
+        return false;
     }
 
     function clearSession() {
-        localStorage.removeItem("loveplay-session");
+        try {
+            localStorage.removeItem("loveplay-session");
+        } catch {
+            /* Ignorar si localStorage no está disponible */
+        }
     }
 
     return {
         authenticate,
         isAuthenticated,
+        isLockedOut,
+        getRemainingLockoutSeconds,
         selectIdentity,
         getCurrentUser,
         hasIdentity,

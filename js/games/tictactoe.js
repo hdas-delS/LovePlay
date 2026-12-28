@@ -1,20 +1,7 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 games/tictactoe.js
 ========================================================== */
-
-/*
-
-TEMPORAL
-
-X = Novio
-O = Novia
-
-Cuando exista sincronización Firebase,
-los roles se asignarán dinámicamente.
-
-=============================================================
-*/
 
 window.TicTacToe = (() => {
 
@@ -46,15 +33,17 @@ window.TicTacToe = (() => {
         const container = GameManager.getContainer();
         if (!container) return;
 
-        container.innerHTML = "";
+        container.replaceChildren();
 
         const board = document.createElement("div");
         board.className = "ttt-board";
 
         state.board.forEach((value, index) => {
             const cell = document.createElement("button");
+            cell.type = "button";
             cell.className = "ttt-cell";
             cell.textContent = value;
+            cell.setAttribute("aria-label", `Casilla ${index + 1}${value ? ": " + value : ""}`);
             cell.addEventListener("click", () => handleMove(index));
             board.appendChild(cell);
         });
@@ -69,6 +58,7 @@ window.TicTacToe = (() => {
         controls.className = "ttt-controls";
 
         const resetButton = document.createElement("button");
+        resetButton.type = "button";
         resetButton.className = "button primary-button";
         resetButton.textContent = "Nueva Partida";
         resetButton.addEventListener("click", resetGame);
@@ -131,7 +121,7 @@ window.TicTacToe = (() => {
 
     function destroy() {
         const container = GameManager.getContainer();
-        if (container) container.innerHTML = "";
+        if (container) container.replaceChildren();
     }
 
     function getState() {

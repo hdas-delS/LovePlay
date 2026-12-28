@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 styles.css
 ========================================================== */
 
@@ -90,10 +90,16 @@ input, select {
   padding: 12px 20px;
   border-radius: 12px;
   transition: 0.2s;
+  font-weight: 600;
 }
 
-.button:hover {
+.button:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .primary-button {
@@ -162,6 +168,11 @@ input, select {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 20px;
+  gap: 12px;
+}
+
+.game-header select {
+  max-width: 240px;
 }
 
 .scoreboard {
@@ -202,8 +213,7 @@ input, select {
 }
 
 .chat-panel {
-  position: sticky;
-  bottom: 0;
+  margin-bottom: 20px;
 }
 
 .chat-card {
@@ -257,6 +267,9 @@ TIC TAC TOE
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 20px;
+  max-width: 360px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .ttt-cell {
@@ -281,29 +294,57 @@ TIC TAC TOE
 }
 
 /* ==========================================================
-MEMORAMA (agregado — faltaba en el original)
+MEMORAMA (16 pares / 32 cartas)
 ========================================================== */
+
+.memory-meta {
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
 
 .memory-board {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(8, 1fr);
   gap: 8px;
   margin-bottom: 16px;
+  max-width: 680px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .memory-card {
   aspect-ratio: 1;
-  border: none;
-  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 10px;
   background: var(--bg-tertiary);
-  color: white;
-  font-size: 1.6rem;
+  color: var(--text-secondary);
+  font-size: 1.35rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: 0.2s;
+  transition: transform 0.15s, background 0.2s, border-color 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.memory-card:hover {
-  transform: scale(1.03);
+.memory-card:hover:not(:disabled) {
+  transform: scale(1.04);
+  border-color: rgba(255,79,163,0.45);
+}
+
+.memory-card--flipped {
+  background: linear-gradient(135deg, rgba(255,79,163,0.28), rgba(139,92,246,0.28));
+  border-color: var(--pink);
+  color: var(--text-primary);
+}
+
+.memory-card--matched {
+  background: rgba(52,211,153,0.16);
+  border-color: var(--success);
+  color: var(--text-primary);
+  cursor: default;
 }
 
 .memory-score {
@@ -314,6 +355,177 @@ MEMORAMA (agregado — faltaba en el original)
   padding: 10px;
   font-size: 0.9rem;
   color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+
+.memory-controls {
+  display: flex;
+  justify-content: center;
+}
+
+/* ==========================================================
+BATTLESHIP (Hundir la Flota — 8x8)
+========================================================== */
+
+.bs-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bs-banner {
+  background: var(--bg-tertiary);
+  border-radius: 12px;
+  padding: 10px 14px;
+  text-align: center;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+
+.bs-fleet-status {
+  display: flex;
+  justify-content: space-around;
+  background: var(--bg-tertiary);
+  border-radius: 12px;
+  padding: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.bs-board-title {
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.bs-ship-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.bs-ship-pill {
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.bs-ship-pill--active {
+  border-color: var(--pink);
+  background: rgba(255,79,163,0.22);
+}
+
+.bs-ship-pill--placed {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.bs-grid {
+  display: grid;
+  grid-template-columns: 22px repeat(8, 1fr);
+  gap: 4px;
+  max-width: 400px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.bs-axis {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.bs-cell {
+  aspect-ratio: 1;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s, background 0.18s, border-color 0.18s;
+  padding: 0;
+}
+
+.bs-cell:hover:not(:disabled) {
+  transform: scale(1.06);
+  border-color: var(--pink);
+  background: rgba(255,79,163,0.18);
+}
+
+.bs-cell:disabled {
+  cursor: default;
+}
+
+.bs-cell--ship {
+  background: rgba(139,92,246,0.3);
+  border-color: var(--purple);
+}
+
+.bs-cell--hit {
+  background: rgba(255,79,163,0.32);
+  border-color: var(--pink);
+}
+
+.bs-cell--sunk {
+  background: rgba(239,68,68,0.34);
+  border-color: var(--danger);
+}
+
+.bs-cell--miss {
+  background: rgba(255,255,255,0.05);
+  color: var(--text-secondary);
+}
+
+.bs-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.bs-handoff {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius);
+  padding: 28px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(255,79,163,0.35);
+}
+
+.bs-handoff p {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.bs-reveal-boards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.bs-reveal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* ==========================================================
@@ -358,11 +570,28 @@ RESPONSIVE
     flex-direction: column;
   }
   .scoreboard {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, 1fr);
   }
   .game-header {
     flex-direction: column;
     gap: 12px;
     align-items: stretch;
+  }
+  .game-header select {
+    max-width: none;
+  }
+  .memory-board {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .memory-card {
+    font-size: 1.45rem;
+  }
+  .bs-reveal-boards {
+    grid-template-columns: 1fr;
+  }
+  .bs-cell {
+    font-size: 0.85rem;
+    border-radius: 6px;
   }
 }

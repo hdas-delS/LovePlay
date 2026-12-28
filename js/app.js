@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 app.js
 ========================================================== */
 
@@ -9,6 +9,7 @@ window.App = (() => {
 
         accessForm: document.getElementById("access-form"),
         accessPassword: document.getElementById("access-password"),
+        accessSubmit: document.querySelector("#access-form button[type='submit']"),
 
         novioButton: document.getElementById("btn-novio"),
         noviaButton: document.getElementById("btn-novia"),
@@ -21,20 +22,28 @@ window.App = (() => {
         gameSelector: document.getElementById("game-selector")
     };
 
+    let verifyingAccess = false;
+
     async function initialize() {
         try {
+            Room.clearSession();
             bindEvents();
             initializeUI();
-            await initializeCrypto();
             initializeGames();
 
             UI.addActivity("🚀 LovePlay iniciado");
 
-            console.log(`${AppConfig.APP_NAME} ${AppConfig.APP_VERSION}`);
+            if (AppConfig.DEBUG_MODE) {
+                console.log(`${AppConfig.APP_NAME} ${AppConfig.APP_VERSION}`);
+            }
 
         } catch (error) {
-            console.error(error);
-            UI.showNotification("Erro=: "+error.message);
+            if (AppConfig.DEBUG_MODE) {
+                console.error(error);
+                UI.showNotification("Error: " + error.message);
+            } else {
+                UI.showNotification("No se pudo iniciar LovePlay. Recarga la página.");
+            }
         }
     }
 
@@ -42,10 +51,6 @@ window.App = (() => {
         UI.showScreen("access");
         UI.updateRoomStatus("Sala vacía");
         UI.setGameStatus("Esperando partida");
-    }
-
-    async function initializeCrypto() {
-        await LoveCrypto.initialize(AppConfig.ACCESS_PASSWORD);
     }
 
     function initializeGames() {
@@ -66,19 +71,56 @@ window.App = (() => {
         elements.accessForm.addEventListener("submit", handleAccess);
     }
 
-    function handleAccess(event) {
+    async function handleAccess(event) {
         event.preventDefault();
 
-        const password = elements.accessPassword?.value?.trim();
-        const success = Room.authenticate(password);
+        if (verifyingAccess) return;
 
-        if (!success) {
-            UI.showNotification("Contraseña incorrecta");
+        if (Room.isLockedOut()) {
+            const seconds = Room.getRemainingLockoutSeconds();
+            UI.showNotification(`⏳ Demasiados intentos. Espera ${seconds}s`);
             return;
         }
 
-        UI.showScreen("identity");
-        UI.showNotification("Acceso concedido");
+        const password = elements.accessPassword?.value?.trim() || "";
+
+        if (!password) {
+            UI.showNotification("Ingresa la contraseña");
+            return;
+        }
+
+        verifyingAccess = true;
+        if (elements.accessSubmit) {
+            elements.accessSubmit.disabled = true;
+        }
+
+        try {
+            const success = await Room.authenticate(password);
+
+            if (elements.accessPassword) {
+                elements.accessPassword.value = "";
+            }
+
+            if (!success) {
+                if (!Room.isLockedOut()) {
+                    UI.showNotification("Contraseña incorrecta");
+                }
+                return;
+            }
+
+            UI.showScreen("identity");
+            UI.showNotification("Acceso concedido");
+        } catch (error) {
+            if (AppConfig.DEBUG_MODE) {
+                console.error(error);
+            }
+            UI.showNotification("Error al verificar el acceso");
+        } finally {
+            verifyingAccess = false;
+            if (elements.accessSubmit) {
+                elements.accessSubmit.disabled = false;
+            }
+        }
     }
 
     function bindIdentityEvents() {
@@ -118,10 +160,13 @@ window.App = (() => {
     function handleLeaveRoom() {
         Chat.sendSystemMessage("👋 Usuario salió de la sala");
         Room.leaveRoom();
+        if (elements.accessPassword) {
+            elements.accessPassword.value = "";
+        }
     }
 
     /* ======================================================
-       JUEGOS (agregado: conecta el selector de juegos)
+       JUEGOS (conecta el selector de juegos)
     ====================================================== */
 
     function bindGameEvents() {

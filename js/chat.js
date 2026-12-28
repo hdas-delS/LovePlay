@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 chat.js
 ========================================================== */
 
@@ -11,7 +11,7 @@ window.Chat = (() => {
 
     function createMessage(sender, text) {
         return {
-            id: crypto.randomUUID(),
+            id: LoveCrypto.generateId(),
             sender,
             text,
             timestamp: Date.now()
@@ -42,15 +42,16 @@ window.Chat = (() => {
             return false;
         }
 
+        const cleanText = text.trim();
         const sender = Room.getCurrentUser();
-        const encrypted = await LoveCrypto.encrypt(text);
-        const message = createMessage(sender, text);
+        const encrypted = await LoveCrypto.encrypt(cleanText);
+        const message = createMessage(sender, cleanText);
 
         state.messages.push({ ...message, encrypted });
 
         trimHistory();
 
-        UI.addUserMessage(sender, text);
+        UI.addUserMessage(sender, cleanText);
         UI.addActivity(`${capitalize(sender)} envió un mensaje`);
 
         return true;
@@ -58,16 +59,20 @@ window.Chat = (() => {
 
     async function receiveMessage(encryptedPayload, sender) {
         if (!LoveCrypto.isReady()) return false;
+        if (sender !== "novio" && sender !== "novia") return false;
 
         try {
             const text = await LoveCrypto.decrypt(encryptedPayload);
-            const message = createMessage(sender, text);
+            if (!validateMessage(text)) return false;
+
+            const cleanText = text.trim();
+            const message = createMessage(sender, cleanText);
 
             state.messages.push({ ...message, encrypted: encryptedPayload });
 
             trimHistory();
 
-            UI.addUserMessage(sender, text);
+            UI.addUserMessage(sender, cleanText);
 
             return true;
         } catch {

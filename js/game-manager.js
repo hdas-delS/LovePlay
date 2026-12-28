@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 game-manager.js
 ========================================================== */
 
@@ -34,6 +34,10 @@ window.GameManager = (() => {
         if (!game) {
             UI.showNotification("Juego no encontrado");
             return false;
+        }
+
+        if (state.currentGame && games[state.currentGame] && typeof games[state.currentGame].destroy === "function") {
+            games[state.currentGame].destroy();
         }
 
         state.currentGame = name;
@@ -93,7 +97,7 @@ window.GameManager = (() => {
     function clearContainer() {
         const container = document.getElementById("game-container");
         if (!container) return;
-        container.innerHTML = "";
+        container.replaceChildren();
     }
 
     function getContainer() {

@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 firebase-config.js
 ========================================================== */
 
@@ -44,7 +44,9 @@ firebase.auth().signInAnonymously()
             UI.showNotification("✅ Firebase conectado");
         }
 
-        console.log("Firebase: sesión anónima iniciada");
+        if (window.AppConfig && AppConfig.DEBUG_MODE) {
+            console.log("Firebase: sesión anónima iniciada");
+        }
     })
 
     .catch(error => {
@@ -53,5 +55,7 @@ firebase.auth().signInAnonymously()
             UI.showNotification("❌ Error de conexión Firebase");
         }
 
-        console.error("Firebase auth error:", error);
+        if (window.AppConfig && AppConfig.DEBUG_MODE) {
+            console.error("Firebase auth error:", error);
+        }
     });
