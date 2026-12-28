@@ -6,7 +6,7 @@ app-config.js
 window.AppConfig = {
 
     APP_NAME: "LovePlay",
-    APP_VERSION: "0.2-beta",
+    APP_VERSION: "0.3-beta",
     ENVIRONMENT: "production",
 
     /* Hash PBKDF2-SHA256 de la contraseña de acceso (nunca en texto plano).

@@ -85,7 +85,7 @@ window.MemoryGame = (() => {
                 element.classList.add("memory-card--flipped");
             }
 
-            element.textContent = isRevealed ? card.symbol : "?";
+            element.textContent = isRevealed ? card.symbol : "✦";
             element.setAttribute(
                 "aria-label",
                 isRevealed ? `Carta ${index + 1}: ${card.symbol}` : `Carta ${index + 1} oculta`

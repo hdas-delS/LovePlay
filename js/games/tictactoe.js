@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.2-beta
+LOVEPLAY v0.3-beta
 games/tictactoe.js
 ========================================================== */
 
@@ -8,7 +8,8 @@ window.TicTacToe = (() => {
     const state = {
         board: ["", "", "", "", "", "", "", "", ""],
         currentPlayer: "novio",
-        gameOver: false
+        gameOver: false,
+        winningLine: []
     };
 
     const WIN_PATTERNS = [
@@ -27,6 +28,7 @@ window.TicTacToe = (() => {
         state.board = ["", "", "", "", "", "", "", "", ""];
         state.currentPlayer = "novio";
         state.gameOver = false;
+        state.winningLine = [];
     }
 
     function renderBoard() {
@@ -42,6 +44,9 @@ window.TicTacToe = (() => {
             const cell = document.createElement("button");
             cell.type = "button";
             cell.className = "ttt-cell";
+            if (value === "X") cell.classList.add("ttt-cell--x");
+            if (value === "O") cell.classList.add("ttt-cell--o");
+            if (state.winningLine.includes(index)) cell.classList.add("ttt-cell--win");
             cell.textContent = value;
             cell.setAttribute("aria-label", `Casilla ${index + 1}${value ? ": " + value : ""}`);
             cell.addEventListener("click", () => handleMove(index));
@@ -60,7 +65,7 @@ window.TicTacToe = (() => {
         const resetButton = document.createElement("button");
         resetButton.type = "button";
         resetButton.className = "button primary-button";
-        resetButton.textContent = "Nueva Partida";
+        resetButton.textContent = "🔄 Nueva Partida";
         resetButton.addEventListener("click", resetGame);
 
         controls.appendChild(resetButton);
@@ -73,13 +78,16 @@ window.TicTacToe = (() => {
 
         state.board[index] = getSymbol(state.currentPlayer);
 
-        renderBoard();
-
-        if (checkWinner()) {
+        const winPattern = findWinningPattern();
+        if (winPattern) {
             state.gameOver = true;
+            state.winningLine = winPattern;
+            renderBoard();
             GameManager.declareWinner(state.currentPlayer);
             return;
         }
+
+        renderBoard();
 
         if (checkDraw()) {
             state.gameOver = true;
@@ -99,13 +107,13 @@ window.TicTacToe = (() => {
         return player === "novio" ? "X" : "O";
     }
 
-    function checkWinner() {
-        return WIN_PATTERNS.some(pattern => {
+    function findWinningPattern() {
+        return WIN_PATTERNS.find(pattern => {
             const [a, b, c] = pattern;
             const first = state.board[a];
             if (first === "") return false;
             return first === state.board[b] && first === state.board[c];
-        });
+        }) || null;
     }
 
     function checkDraw() {
@@ -128,7 +136,8 @@ window.TicTacToe = (() => {
         return JSON.parse(JSON.stringify({
             board: state.board,
             currentPlayer: state.currentPlayer,
-            gameOver: state.gameOver
+            gameOver: state.gameOver,
+            winningLine: state.winningLine
         }));
     }
 
