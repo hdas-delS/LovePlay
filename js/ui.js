@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 ui.js
 ========================================================== */
 
@@ -57,7 +57,7 @@ window.UI = (() => {
     function renderUsers(users) {
         if (!elements.usersList) return;
 
-        elements.usersList.innerHTML = "";
+        elements.usersList.replaceChildren();
 
         users.forEach(user => {
             const item = document.createElement("div");
@@ -68,7 +68,7 @@ window.UI = (() => {
     }
 
     /* ======================================================
-       CHAT (corregido: textContent en vez de innerHTML)
+       CHAT (textContent / createTextNode — sin innerHTML)
     ====================================================== */
 
     function addUserMessage(sender, message) {
@@ -104,7 +104,7 @@ window.UI = (() => {
 
     function clearChat() {
         if (!elements.chatMessages) return;
-        elements.chatMessages.innerHTML = "";
+        elements.chatMessages.replaceChildren();
     }
 
     function scrollChatToBottom() {
@@ -147,12 +147,15 @@ window.UI = (() => {
 
     function showNotification(text, duration = 3000) {
         if (!elements.notifications) {
-            console.log(text);
+            if (window.AppConfig && AppConfig.DEBUG_MODE) {
+                console.log(text);
+            }
             return;
         }
 
         const notification = document.createElement("div");
         notification.className = "notification";
+        notification.setAttribute("role", "status");
         notification.textContent = text;
 
         elements.notifications.appendChild(notification);

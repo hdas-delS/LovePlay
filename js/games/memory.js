@@ -1,14 +1,19 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
-games/memory.js
+LOVEPLAY v0.2-beta
+games/memory.js — Memorama (16 pares / 32 cartas)
 ========================================================== */
 
 window.MemoryGame = (() => {
 
-    const SYMBOLS = [
-        "❤️","❤️", "💜","💜", "🌙","🌙", "⭐","⭐",
-        "🎵","🎵", "🎮","🎮", "🧸","🧸", "🌸","🌸"
+    const PAIR_SYMBOLS = [
+        "❤️", "💜", "🌙", "⭐",
+        "🎵", "🎮", "🧸", "🌸",
+        "🦋", "🍓", "🍕", "🎁",
+        "🔥", "💎", "🌈", "🍀"
     ];
+
+    const TOTAL_PAIRS = PAIR_SYMBOLS.length;
+    const SYMBOLS = [...PAIR_SYMBOLS, ...PAIR_SYMBOLS];
 
     const state = {
         cards: [],
@@ -19,6 +24,15 @@ window.MemoryGame = (() => {
         score: { novio: 0, novia: 0 }
     };
 
+    let pendingTimeout = null;
+
+    function clearPendingTimeout() {
+        if (pendingTimeout !== null) {
+            clearTimeout(pendingTimeout);
+            pendingTimeout = null;
+        }
+    }
+
     function init() {
         resetState();
         createBoard();
@@ -27,6 +41,7 @@ window.MemoryGame = (() => {
     }
 
     function resetState() {
+        clearPendingTimeout();
         state.cards = shuffle([...SYMBOLS]);
         state.flippedCards = [];
         state.matchedPairs = 0;
@@ -37,7 +52,9 @@ window.MemoryGame = (() => {
 
     function createBoard() {
         state.cards = state.cards.map(symbol => ({
-            symbol, flipped: false, matched: false
+            symbol,
+            flipped: false,
+            matched: false
         }));
     }
 
@@ -45,21 +62,41 @@ window.MemoryGame = (() => {
         const container = GameManager.getContainer();
         if (!container) return;
 
-        container.innerHTML = "";
+        container.replaceChildren();
+
+        const meta = document.createElement("div");
+        meta.className = "memory-meta";
+        meta.textContent = `Parejas encontradas: ${state.matchedPairs} / ${TOTAL_PAIRS}`;
+        container.appendChild(meta);
 
         const board = document.createElement("div");
         board.className = "memory-board";
 
         state.cards.forEach((card, index) => {
             const element = document.createElement("button");
+            element.type = "button";
             element.className = "memory-card";
-            element.textContent = (card.flipped || card.matched) ? card.symbol : "?";
+
+            const isRevealed = card.flipped || card.matched;
+            if (card.matched) {
+                element.classList.add("memory-card--matched");
+                element.disabled = true;
+            } else if (card.flipped) {
+                element.classList.add("memory-card--flipped");
+            }
+
+            element.textContent = isRevealed ? card.symbol : "?";
+            element.setAttribute(
+                "aria-label",
+                isRevealed ? `Carta ${index + 1}: ${card.symbol}` : `Carta ${index + 1} oculta`
+            );
             element.addEventListener("click", () => flipCard(index));
             board.appendChild(element);
         });
 
         container.appendChild(board);
         renderScoreboard(container);
+        renderControls(container);
     }
 
     function renderScoreboard(container) {
@@ -78,12 +115,26 @@ window.MemoryGame = (() => {
         container.appendChild(score);
     }
 
+    function renderControls(container) {
+        const controls = document.createElement("div");
+        controls.className = "memory-controls";
+
+        const resetButton = document.createElement("button");
+        resetButton.type = "button";
+        resetButton.className = "button primary-button";
+        resetButton.textContent = "🔄 Nueva Partida";
+        resetButton.addEventListener("click", resetGame);
+
+        controls.appendChild(resetButton);
+        container.appendChild(controls);
+    }
+
     function flipCard(index) {
         if (state.gameOver) return;
+        if (pendingTimeout !== null) return;
 
         const card = state.cards[index];
-
-        if (card.flipped || card.matched) return;
+        if (!card || card.flipped || card.matched) return;
         if (state.flippedCards.length >= 2) return;
 
         card.flipped = true;
@@ -92,7 +143,10 @@ window.MemoryGame = (() => {
         renderBoard();
 
         if (state.flippedCards.length === 2) {
-            setTimeout(validateMove, 700);
+            pendingTimeout = setTimeout(() => {
+                pendingTimeout = null;
+                validateMove();
+            }, 650);
         }
     }
 
@@ -101,13 +155,18 @@ window.MemoryGame = (() => {
         const first = state.cards[firstIndex];
         const second = state.cards[secondIndex];
 
+        if (!first || !second) {
+            state.flippedCards = [];
+            return;
+        }
+
         if (first.symbol === second.symbol) {
             first.matched = true;
             second.matched = true;
             state.score[state.currentPlayer]++;
             state.matchedPairs++;
 
-            UI.addActivity(`${capitalize(state.currentPlayer)} encontró una pareja`);
+            UI.addActivity(`🧠 ${capitalize(state.currentPlayer)} encontró una pareja (${state.matchedPairs}/${TOTAL_PAIRS})`);
         } else {
             first.flipped = false;
             second.flipped = false;
@@ -117,26 +176,28 @@ window.MemoryGame = (() => {
         state.flippedCards = [];
 
         renderBoard();
-        updateStatus();
-        checkGameEnd();
+        if (!checkGameEnd()) {
+            updateStatus();
+        }
     }
 
     function checkGameEnd() {
-        if (state.matchedPairs < 8) return;
+        if (state.matchedPairs < TOTAL_PAIRS) return false;
 
         state.gameOver = true;
 
         if (state.score.novio > state.score.novia) {
             GameManager.declareWinner("novio");
-            return;
+            return true;
         }
 
         if (state.score.novia > state.score.novio) {
             GameManager.declareWinner("novia");
-            return;
+            return true;
         }
 
         GameManager.declareDraw();
+        return true;
     }
 
     function switchPlayer() {
@@ -144,7 +205,7 @@ window.MemoryGame = (() => {
     }
 
     function updateStatus() {
-        GameManager.setCustomStatus(`🧠 Turno de ${capitalize(state.currentPlayer)}`);
+        GameManager.setCustomStatus(`🧠 Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`);
     }
 
     function shuffle(array) {
@@ -161,19 +222,32 @@ window.MemoryGame = (() => {
 
     function resetGame() {
         init();
-        UI.addActivity("🧠 Nueva partida de Memorama");
+        UI.addActivity("🧠 Nueva partida de Memorama (16 pares)");
     }
 
     function destroy() {
+        clearPendingTimeout();
         const container = GameManager.getContainer();
-        if (container) container.innerHTML = "";
+        if (container) container.replaceChildren();
+    }
+
+    function getState() {
+        return JSON.parse(JSON.stringify({
+            totalPairs: TOTAL_PAIRS,
+            cards: state.cards,
+            matchedPairs: state.matchedPairs,
+            currentPlayer: state.currentPlayer,
+            gameOver: state.gameOver,
+            score: state.score
+        }));
     }
 
     return {
-        displayName: "Memorama",
+        displayName: "Memorama (16 pares)",
         init,
         resetGame,
-        destroy
+        destroy,
+        getState
     };
 
 })();

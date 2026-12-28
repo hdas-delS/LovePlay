@@ -1,15 +1,22 @@
 /* ==========================================================
-LOVEPLAY v0.1-alpha
+LOVEPLAY v0.2-beta
 app-config.js
 ========================================================== */
 
 window.AppConfig = {
 
     APP_NAME: "LovePlay",
-    APP_VERSION: "0.1-alpha",
-    ENVIRONMENT: "development",
+    APP_VERSION: "0.2-beta",
+    ENVIRONMENT: "production",
 
-    ACCESS_PASSWORD: "2041thAS",
+    /* Hash PBKDF2-SHA256 de la contraseña de acceso (nunca en texto plano).
+       Para generar un nuevo hash desde la consola del navegador:
+       await LoveCrypto.hashPassword("tu-nueva-contraseña") */
+    ACCESS_PASSWORD_HASH: "7voEv6pOt4d78ka/RzdeLaAHHBuz7F9NYwuLxj81HQI=",
+    AUTH_SALT: "loveplay-auth-v2-2026-salt",
+
+    MAX_LOGIN_ATTEMPTS: 5,
+    LOGIN_LOCKOUT_SECONDS: 30,
 
     ROOM_NAME: "Sala Principal",
     ROOM_RESET_MINUTES: 7,
@@ -23,7 +30,7 @@ window.AppConfig = {
     DEFAULT_GAME: "tictactoe",
 
     CRYPTO_SALT: "LOVEPLAY_V1",
-    PBKDF2_ITERATIONS: 100000,
+    PBKDF2_ITERATIONS: 210000,
     AES_KEY_LENGTH: 256,
 
     TOKEN_LENGTH: 8,
@@ -31,6 +38,6 @@ window.AppConfig = {
 
     ENABLE_PWA: false,
 
-    DEBUG_MODE: true
+    DEBUG_MODE: false
 
 };
