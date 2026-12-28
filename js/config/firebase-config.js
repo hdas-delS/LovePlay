@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.3-beta
+LOVEPLAY v1.0
 firebase-config.js
 ========================================================== */
 
@@ -17,53 +17,91 @@ window.FirebaseConfig = {
 };
 
 /* ==========================================================
-INICIALIZACIÓN
+ESTADO Y HELPERS DE CONEXIÓN
 ========================================================== */
 
 window.FirebaseState = {
     initialized: false,
-    connected: false
+    connected: false,
+    uid: null
 };
 
 window.FirebaseDB = null;
 
-if (typeof window.firebase !== "undefined") {
+window.isFirebaseOnline = function isFirebaseOnline() {
+    return Boolean(
+        window.FirebaseConfig &&
+        window.FirebaseConfig.ENABLED &&
+        window.FirebaseState &&
+        window.FirebaseState.connected &&
+        window.FirebaseDB
+    );
+};
 
-    firebase.initializeApp(window.FirebaseConfig);
+window.FirebaseRef = function FirebaseRef(subPath) {
+    if (!window.FirebaseDB) return null;
+    const base = (window.AppConfig && AppConfig.FIREBASE_ROOM_PATH) || "rooms/main";
+    if (!subPath) return window.FirebaseDB.ref(base);
+    return window.FirebaseDB.ref(`${base}/${subPath}`);
+};
 
-    window.FirebaseState.initialized = true;
-    window.FirebaseDB = firebase.database();
+window.FirebaseServerTimestamp = function FirebaseServerTimestamp() {
+    if (window.firebase && firebase.database && firebase.database.ServerValue) {
+        return firebase.database.ServerValue.TIMESTAMP;
+    }
+    return Date.now();
+};
 
-    /* ======================================================
-    AUTENTICACIÓN ANÓNIMA
-    ====================================================== */
+/* ==========================================================
+INICIALIZACIÓN Y AUTENTICACIÓN ANÓNIMA
+========================================================== */
 
-    firebase.auth().signInAnonymously()
+window.FirebaseReady = (async () => {
+    if (!window.FirebaseConfig.ENABLED || typeof window.firebase === "undefined") {
+        if (window.AppConfig && AppConfig.DEBUG_MODE) {
+            console.warn("Firebase SDK no disponible (modo local)");
+        }
+        return false;
+    }
 
-        .then(() => {
+    try {
+        if (!firebase.apps || firebase.apps.length === 0) {
+            firebase.initializeApp(window.FirebaseConfig);
+        }
 
+        window.FirebaseState.initialized = true;
+        window.FirebaseDB = firebase.database();
+
+        const existingUser = firebase.auth().currentUser;
+        if (existingUser) {
             window.FirebaseState.connected = true;
+            window.FirebaseState.uid = existingUser.uid;
+        } else {
+            const cred = await firebase.auth().signInAnonymously();
+            window.FirebaseState.connected = true;
+            window.FirebaseState.uid = cred && cred.user ? cred.user.uid : null;
+        }
 
-            if (window.UI) {
-                UI.showNotification("✅ Firebase conectado");
-            }
+        if (window.UI) {
+            UI.showNotification("✅ Firebase conectado");
+        }
 
-            if (window.AppConfig && AppConfig.DEBUG_MODE) {
-                console.log("Firebase: sesión anónima iniciada");
-            }
-        })
+        if (window.AppConfig && AppConfig.DEBUG_MODE) {
+            console.log("Firebase: sesión anónima iniciada");
+        }
 
-        .catch(error => {
+        return true;
+    } catch (error) {
+        window.FirebaseState.connected = false;
 
-            if (window.UI) {
-                UI.showNotification("❌ Error de conexión Firebase");
-            }
+        if (window.UI) {
+            UI.showNotification("❌ Sin conexión en tiempo real (modo local)");
+        }
 
-            if (window.AppConfig && AppConfig.DEBUG_MODE) {
-                console.error("Firebase auth error:", error);
-            }
-        });
+        if (window.AppConfig && AppConfig.DEBUG_MODE) {
+            console.error("Firebase auth error:", error);
+        }
 
-} else if (window.AppConfig && AppConfig.DEBUG_MODE) {
-    console.warn("Firebase SDK no disponible (modo sin conexión)");
-}
+        return false;
+    }
+})();

@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.3-beta
+LOVEPLAY v1.0
 ui.js
 ========================================================== */
 
@@ -10,6 +10,9 @@ window.UI = (() => {
         accessScreen: document.getElementById("screen-access"),
         identityScreen: document.getElementById("screen-identity"),
         roomScreen: document.getElementById("screen-room"),
+
+        novioButton: document.getElementById("btn-novio"),
+        noviaButton: document.getElementById("btn-novia"),
 
         roomStatus: document.getElementById("room-status"),
         headerPresence: document.getElementById("header-presence"),
@@ -25,6 +28,7 @@ window.UI = (() => {
         scoreDraws: document.getElementById("score-draws"),
 
         gameStatus: document.getElementById("game-status"),
+        gameSelector: document.getElementById("game-selector"),
 
         notifications: document.getElementById("notifications"),
 
@@ -40,7 +44,8 @@ window.UI = (() => {
     let activeTab = "games";
     let unreadChatCount = 0;
 
-    function formatTime(date = new Date()) {
+    function formatTime(value) {
+        const date = value ? new Date(value) : new Date();
         return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     }
 
@@ -122,6 +127,24 @@ window.UI = (() => {
         elements.roomStatus.textContent = text;
     }
 
+    function updateIdentityAvailability(presenceMap, myUid) {
+        const pairs = [
+            { role: "novio", btn: elements.novioButton, defaultHint: "Entrar como Novio" },
+            { role: "novia", btn: elements.noviaButton, defaultHint: "Entrar como Novia" }
+        ];
+
+        pairs.forEach(({ role, btn, defaultHint }) => {
+            if (!btn) return;
+            const info = presenceMap && presenceMap[role];
+            const takenByOther = Boolean(info && info.online && info.uid && info.uid !== myUid);
+            const hint = btn.querySelector(".identity-hint");
+            if (hint) {
+                hint.textContent = takenByOther ? "🟢 En línea en otro dispositivo" : defaultHint;
+            }
+            btn.classList.toggle("identity-choice--taken", takenByOther);
+        });
+    }
+
     function renderUsers(users) {
         if (elements.headerPresence) {
             elements.headerPresence.replaceChildren();
@@ -185,7 +208,7 @@ window.UI = (() => {
        CHAT (burbujas con hora — sin innerHTML)
     ====================================================== */
 
-    function addUserMessage(sender, message) {
+    function addUserMessage(sender, message, timestamp, options = {}) {
         if (!elements.chatMessages) return;
 
         const currentUser = window.Room ? Room.getCurrentUser() : null;
@@ -204,7 +227,7 @@ window.UI = (() => {
 
         const timeLabel = document.createElement("span");
         timeLabel.className = "message-time";
-        timeLabel.textContent = formatTime();
+        timeLabel.textContent = formatTime(timestamp);
 
         meta.appendChild(senderLabel);
         meta.appendChild(timeLabel);
@@ -218,7 +241,7 @@ window.UI = (() => {
 
         elements.chatMessages.appendChild(node);
 
-        if (activeTab !== "chat") {
+        if (!options.silentBadge && !isOwn && activeTab !== "chat") {
             unreadChatCount++;
             updateChatBadge();
         }
@@ -249,12 +272,12 @@ window.UI = (() => {
         elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
     }
 
-    function addActivity(text) {
+    function addActivity(text, timestamp) {
         if (!elements.activityFeed) return;
 
         const item = document.createElement("div");
         item.className = "activity-item";
-        item.textContent = `[${formatTime()}] ${text}`;
+        item.textContent = `[${formatTime(timestamp)}] ${text}`;
 
         elements.activityFeed.appendChild(item);
 
@@ -263,6 +286,36 @@ window.UI = (() => {
         }
 
         elements.activityFeed.scrollTop = elements.activityFeed.scrollHeight;
+    }
+
+    function renderActivityList(items) {
+        if (!elements.activityFeed) return;
+
+        elements.activityFeed.replaceChildren();
+
+        if (!items || items.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "activity-item";
+            empty.textContent = "LovePlay activo ❤️";
+            elements.activityFeed.appendChild(empty);
+            return;
+        }
+
+        items.forEach(entry => {
+            const item = document.createElement("div");
+            item.className = "activity-item";
+            item.textContent = `[${formatTime(entry.timestamp)}] ${entry.text}`;
+            elements.activityFeed.appendChild(item);
+        });
+
+        elements.activityFeed.scrollTop = elements.activityFeed.scrollHeight;
+    }
+
+    function setGameSelectorValue(gameName) {
+        if (!elements.gameSelector) return;
+        if (elements.gameSelector.value !== gameName) {
+            elements.gameSelector.value = gameName;
+        }
     }
 
     function updateScoreboard(score) {
@@ -308,11 +361,14 @@ window.UI = (() => {
         getActiveTab,
         resetUnreadChat,
         updateRoomStatus,
+        updateIdentityAvailability,
         renderUsers,
         addUserMessage,
         addSystemMessage,
         clearChat,
         addActivity,
+        renderActivityList,
+        setGameSelectorValue,
         updateScoreboard,
         setGameStatus,
         showNotification

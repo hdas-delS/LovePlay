@@ -403,6 +403,11 @@ SELECTOR DE IDENTIDAD
   color: var(--text-secondary);
 }
 
+.identity-choice--taken {
+  opacity: 0.65;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
 /* ==========================================================
 SALA PRINCIPAL Y ENCABEZADO
 ========================================================== */

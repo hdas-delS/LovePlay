@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v0.3-beta
-games/tictactoe.js
+LOVEPLAY v1.0
+games/tictactoe.js — Tres en Raya en tiempo real
 ========================================================== */
 
 window.TicTacToe = (() => {
@@ -9,7 +9,9 @@ window.TicTacToe = (() => {
         board: ["", "", "", "", "", "", "", "", ""],
         currentPlayer: "novio",
         gameOver: false,
-        winningLine: []
+        winningLine: [],
+        winner: null,
+        draw: false
     };
 
     const WIN_PATTERNS = [
@@ -18,17 +20,105 @@ window.TicTacToe = (() => {
         [0,4,8], [2,4,6]
     ];
 
-    function init() {
-        resetState();
-        renderBoard();
+    let gameRef = null;
+    let valueHandler = null;
+
+    function buildInitialPayload() {
+        return {
+            board: ["", "", "", "", "", "", "", "", ""],
+            currentPlayer: "novio",
+            gameOver: false,
+            winningLine: [],
+            winner: null,
+            draw: false
+        };
+    }
+
+    function applyState(raw) {
+        const src = raw || buildInitialPayload();
+        state.board = Array.from({ length: 9 }, (_, i) =>
+            (src.board && typeof src.board[i] === "string") ? src.board[i] : ""
+        );
+        state.currentPlayer = src.currentPlayer === "novia" ? "novia" : "novio";
+        state.gameOver = Boolean(src.gameOver);
+        state.winningLine = Array.isArray(src.winningLine) ? src.winningLine : [];
+        state.winner = src.winner || null;
+        state.draw = Boolean(src.draw);
+    }
+
+    function capitalize(text) {
+        if (!text) return "";
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
+    function updateStatusFromState() {
+        if (state.winner) {
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            return;
+        }
+        if (state.draw) {
+            GameManager.setCustomStatus("🤝 Empate");
+            return;
+        }
         GameManager.setTurn(state.currentPlayer);
     }
 
+    function syncToFirebase() {
+        if (!GameManager.isOnlineMultiplayer()) return;
+        const ref = window.FirebaseRef("game/tictactoe");
+        if (!ref) return;
+        ref.set({
+            board: state.board,
+            currentPlayer: state.currentPlayer,
+            gameOver: state.gameOver,
+            winningLine: state.winningLine,
+            winner: state.winner,
+            draw: state.draw
+        }).catch(() => {});
+        Presence.markActivity();
+    }
+
+    function connectRealtime() {
+        detachRealtime();
+        if (!GameManager.isOnlineMultiplayer()) return;
+
+        gameRef = window.FirebaseRef("game/tictactoe");
+        if (!gameRef) return;
+
+        valueHandler = snapshot => {
+            const val = snapshot.val();
+            if (!val) {
+                applyState(buildInitialPayload());
+                syncToFirebase();
+                renderBoard();
+                updateStatusFromState();
+                return;
+            }
+            applyState(val);
+            renderBoard();
+            updateStatusFromState();
+        };
+
+        gameRef.on("value", valueHandler);
+    }
+
+    function detachRealtime() {
+        if (gameRef && valueHandler) {
+            gameRef.off("value", valueHandler);
+        }
+        gameRef = null;
+        valueHandler = null;
+    }
+
+    function init() {
+        resetState();
+        renderBoard();
+        updateStatusFromState();
+        connectRealtime();
+    }
+
     function resetState() {
-        state.board = ["", "", "", "", "", "", "", "", ""];
-        state.currentPlayer = "novio";
-        state.gameOver = false;
-        state.winningLine = [];
+        applyState(buildInitialPayload());
     }
 
     function renderBoard() {
@@ -76,27 +166,38 @@ window.TicTacToe = (() => {
         if (state.gameOver) return;
         if (state.board[index] !== "") return;
 
-        state.board[index] = getSymbol(state.currentPlayer);
+        if (!GameManager.isMyTurn(state.currentPlayer)) {
+            UI.showNotification(`⏳ Espera el turno de ${capitalize(state.currentPlayer)}`);
+            return;
+        }
+
+        const movingPlayer = state.currentPlayer;
+        state.board[index] = getSymbol(movingPlayer);
 
         const winPattern = findWinningPattern();
         if (winPattern) {
             state.gameOver = true;
             state.winningLine = winPattern;
+            state.winner = movingPlayer;
             renderBoard();
-            GameManager.declareWinner(state.currentPlayer);
+            syncToFirebase();
+            GameManager.declareWinner(movingPlayer);
             return;
         }
 
-        renderBoard();
-
         if (checkDraw()) {
             state.gameOver = true;
+            state.draw = true;
+            renderBoard();
+            syncToFirebase();
             GameManager.declareDraw();
             return;
         }
 
         switchPlayer();
-        GameManager.setTurn(state.currentPlayer);
+        renderBoard();
+        updateStatusFromState();
+        syncToFirebase();
     }
 
     function switchPlayer() {
@@ -123,11 +224,13 @@ window.TicTacToe = (() => {
     function resetGame() {
         resetState();
         renderBoard();
-        GameManager.setTurn(state.currentPlayer);
-        UI.addActivity("🔄 Nueva partida de Tres en Raya");
+        updateStatusFromState();
+        syncToFirebase();
+        Presence.logActivity("🔄 Nueva partida de Tres en Raya");
     }
 
     function destroy() {
+        detachRealtime();
         const container = GameManager.getContainer();
         if (container) container.replaceChildren();
     }
@@ -137,13 +240,16 @@ window.TicTacToe = (() => {
             board: state.board,
             currentPlayer: state.currentPlayer,
             gameOver: state.gameOver,
-            winningLine: state.winningLine
+            winningLine: state.winningLine,
+            winner: state.winner,
+            draw: state.draw
         }));
     }
 
     return {
         displayName: "Tres en Raya",
         init,
+        connectRealtime,
         resetGame,
         destroy,
         getState

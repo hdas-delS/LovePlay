@@ -1,5 +1,5 @@
 /* ==========================================================
-LOVEPLAY v0.3-beta
+LOVEPLAY v1.0
 app.js
 ========================================================== */
 
@@ -25,6 +25,7 @@ window.App = (() => {
     };
 
     let verifyingAccess = false;
+    let joiningRoom = false;
 
     async function initialize() {
         try {
@@ -150,10 +151,21 @@ window.App = (() => {
         elements.noviaButton?.addEventListener("click", () => handleIdentity("novia"));
     }
 
-    function handleIdentity(identity) {
-        Room.selectIdentity(identity);
-        UI.showTab("games");
-        Room.joinRoom();
+    async function handleIdentity(identity) {
+        if (joiningRoom) return;
+        joiningRoom = true;
+
+        if (elements.novioButton) elements.novioButton.disabled = true;
+        if (elements.noviaButton) elements.noviaButton.disabled = true;
+
+        try {
+            Room.selectIdentity(identity);
+            await Room.joinRoom();
+        } finally {
+            joiningRoom = false;
+            if (elements.novioButton) elements.novioButton.disabled = false;
+            if (elements.noviaButton) elements.noviaButton.disabled = false;
+        }
     }
 
     function bindChatEvents() {
@@ -180,9 +192,8 @@ window.App = (() => {
         elements.leaveButton?.addEventListener("click", handleLeaveRoom);
     }
 
-    function handleLeaveRoom() {
-        Chat.sendSystemMessage("👋 Usuario salió de la sala");
-        Room.leaveRoom();
+    async function handleLeaveRoom() {
+        await Room.leaveRoom();
         UI.resetUnreadChat();
         setPasswordVisible(false);
         if (elements.accessPassword) {
@@ -202,7 +213,7 @@ window.App = (() => {
     }
 
     /* ======================================================
-       JUEGOS (conecta el selector de juegos)
+       JUEGOS (conecta y sincroniza el selector de juegos)
     ====================================================== */
 
     function bindGameEvents() {
@@ -213,7 +224,7 @@ window.App = (() => {
 
     function handleGameChange(event) {
         const selected = event.target.value;
-        GameManager.startGame(selected);
+        GameManager.startGame(selected, { broadcast: true });
     }
 
     function getState() {
