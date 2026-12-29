@@ -1172,6 +1172,157 @@ BATTLESHIP (HUNDIR LA FLOTA — 8x8)
 }
 
 /* ==========================================================
+CONECTA 4 (7x6)
+========================================================== */
+
+.c4-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.c4-legend {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  width: 100%;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 9px 14px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.c4-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.c4-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.c4-dot--novio {
+  background: linear-gradient(135deg, #FF4FA3, #EC4899);
+  box-shadow: 0 0 10px rgba(255, 79, 163, 0.65);
+}
+
+.c4-dot--novia {
+  background: linear-gradient(135deg, #A78BFA, #7C3AED);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.65);
+}
+
+.c4-col-headers {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  width: 100%;
+  max-width: 400px;
+  padding: 0 8px;
+}
+
+.c4-col-btn {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 800;
+  height: 30px;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, transform 0.14s, border-color 0.16s;
+}
+
+.c4-col-btn:hover:not(:disabled) {
+  background: rgba(255, 79, 163, 0.2);
+  border-color: var(--pink);
+  color: #FFFFFF;
+  transform: translateY(1px);
+}
+
+.c4-col-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.c4-board {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  width: 100%;
+  max-width: 400px;
+  padding: 10px 8px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(30, 34, 58, 0.92), rgba(18, 20, 36, 0.95));
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.45), 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.c4-cell {
+  aspect-ratio: 1;
+  border: none;
+  background: transparent;
+  padding: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.c4-disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(11, 11, 16, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.65);
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.c4-cell:hover .c4-disc:not(.c4-disc--novio):not(.c4-disc--novia) {
+  border-color: rgba(255, 79, 163, 0.4);
+}
+
+.c4-disc--novio {
+  background: radial-gradient(circle at 32% 30%, #FF8BC4, #FF4FA3 55%, #C02674);
+  border-color: rgba(255, 160, 208, 0.55);
+  box-shadow: 0 0 14px rgba(255, 79, 163, 0.55), inset 0 -3px 6px rgba(0, 0, 0, 0.3);
+}
+
+.c4-disc--novia {
+  background: radial-gradient(circle at 32% 30%, #C4B5FD, #8B5CF6 55%, #5B21B6);
+  border-color: rgba(196, 181, 253, 0.55);
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.55), inset 0 -3px 6px rgba(0, 0, 0, 0.3);
+}
+
+.c4-disc--drop {
+  animation: discDrop 0.32s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.c4-disc--win {
+  box-shadow: 0 0 0 3px var(--success), 0 0 20px rgba(52, 211, 153, 0.75);
+  animation: matchGlow 0.5s ease-out;
+}
+
+.c4-controls {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+@keyframes discDrop {
+  0% { transform: translateY(-140%) scale(0.92); opacity: 0.65; }
+  75% { transform: translateY(4%) scale(1.03); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+/* ==========================================================
 NOTIFICACIONES (TOASTS FLOTANTES)
 ========================================================== */
 
