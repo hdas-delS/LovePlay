@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v1.0
-chat.js — Chat cifrado AES-256 en tiempo real con Firebase
+LOVEPLAY v1.5
+chat.js — Chat cifrado AES-256, "Escribiendo..." y Reacciones
 ========================================================== */
 
 window.Chat = (() => {
@@ -15,6 +15,14 @@ window.Chat = (() => {
     let chatRef = null;
     let childAddedHandler = null;
     let clearWatcher = null;
+    let typingRef = null;
+    let typingHandler = null;
+    let reactionRef = null;
+    let reactionHandler = null;
+    let typingTimeout = null;
+    let isCurrentlyTyping = false;
+    let lastReactionSeq = 0;
+    let lastReactionSentAt = 0;
     let joinedAt = 0;
 
     function createMessage(sender, text, id, timestamp) {
@@ -37,8 +45,15 @@ window.Chat = (() => {
         return true;
     }
 
+    function clearTypingTimer() {
+        if (typingTimeout !== null) {
+            clearTimeout(typingTimeout);
+            typingTimeout = null;
+        }
+    }
+
     /* ======================================================
-       ESCUCHA EN TIEMPO REAL
+       ESCUCHA EN TIEMPO REAL (MENSAJES, ESCRIBIENDO, REACCIONES)
     ====================================================== */
 
     function startListening() {
@@ -48,6 +63,7 @@ window.Chat = (() => {
         state.messages = [];
         seenIds.clear();
         UI.clearChat();
+        UI.showTypingIndicator(null);
 
         joinedAt = Date.now();
         chatRef = window.FirebaseRef("chat");
@@ -72,21 +88,74 @@ window.Chat = (() => {
 
         chatQuery.on("child_added", childAddedHandler);
         chatRef.on("value", clearWatcher);
+
+        /* Escucha de indicador "Escribiendo..." */
+        typingRef = window.FirebaseRef("typing");
+        typingHandler = snapshot => {
+            const val = snapshot.val() || {};
+            const me = Room.getCurrentUser();
+            const partner = me === "novio" ? "novia" : "novio";
+            const info = val[partner];
+            const isFresh = Boolean(info && info.active && (!info.at || (Date.now() - info.at) < 8000));
+            UI.showTypingIndicator(isFresh ? partner : null);
+        };
+        typingRef.on("value", typingHandler);
+
+        /* Escucha de reacciones rápidas / lluvia de corazones */
+        reactionRef = window.FirebaseRef("reactions/latest");
+        reactionHandler = snapshot => {
+            const val = snapshot.val();
+            if (!val || !val.seq || !val.emoji) return;
+            if (val.seq <= lastReactionSeq) return;
+            /* Ignorar reacciones anteriores a entrar a la sala */
+            if (typeof val.timestamp === "number" && val.timestamp < (joinedAt - 1500)) {
+                lastReactionSeq = val.seq;
+                return;
+            }
+            lastReactionSeq = val.seq;
+
+            UI.launchReactionShower(val.emoji);
+            const me = Room.getCurrentUser();
+            const senderLabel = capitalize(val.sender || "");
+            const text = val.label ? `${val.emoji} ${senderLabel}: ${val.label}` : `${val.emoji} ${senderLabel}`;
+            UI.showNotification(text, 2800);
+
+            if (val.sender && val.sender !== me && navigator && typeof navigator.vibrate === "function") {
+                try { navigator.vibrate([40, 40, 40]); } catch { /* ignorar */ }
+            }
+        };
+        reactionRef.on("value", reactionHandler);
+
         state.listening = true;
     }
 
     function stopListening() {
+        notifyTyping(false);
+        clearTypingTimer();
+
         if (chatQuery && childAddedHandler) {
             chatQuery.off("child_added", childAddedHandler);
         }
         if (chatRef && clearWatcher) {
             chatRef.off("value", clearWatcher);
         }
+        if (typingRef && typingHandler) {
+            typingRef.off("value", typingHandler);
+        }
+        if (reactionRef && reactionHandler) {
+            reactionRef.off("value", reactionHandler);
+        }
+
         chatQuery = null;
         chatRef = null;
         childAddedHandler = null;
         clearWatcher = null;
+        typingRef = null;
+        typingHandler = null;
+        reactionRef = null;
+        reactionHandler = null;
         state.listening = false;
+        UI.showTypingIndicator(null);
     }
 
     async function handleIncomingFirebaseMessage(key, data) {
@@ -117,6 +186,82 @@ window.Chat = (() => {
     }
 
     /* ======================================================
+       INDICADOR "ESCRIBIENDO..."
+    ====================================================== */
+
+    function notifyTyping(active) {
+        if (!Room.isInRoom()) return;
+        const me = Room.getCurrentUser();
+        if (!me) return;
+
+        clearTypingTimer();
+
+        if (!active) {
+            if (!isCurrentlyTyping) return;
+            isCurrentlyTyping = false;
+            if (window.isFirebaseOnline()) {
+                window.FirebaseRef(`typing/${me}`).remove().catch(() => {});
+            }
+            return;
+        }
+
+        if (!isCurrentlyTyping && window.isFirebaseOnline()) {
+            const myRef = window.FirebaseRef(`typing/${me}`);
+            if (myRef) {
+                myRef.onDisconnect().remove().catch(() => {});
+                myRef.set({ active: true, at: Date.now() }).catch(() => {});
+            }
+            isCurrentlyTyping = true;
+        }
+
+        typingTimeout = setTimeout(() => {
+            notifyTyping(false);
+        }, 2600);
+    }
+
+    /* ======================================================
+       REACCIONES RÁPIDAS Y TOQUECITOS DE AMOR
+    ====================================================== */
+
+    async function sendReaction(emoji, label) {
+        if (!Room.isInRoom()) return false;
+        if (!emoji) return false;
+
+        const now = Date.now();
+        if (now - lastReactionSentAt < 1200) {
+            return false;
+        }
+        lastReactionSentAt = now;
+
+        const sender = Room.getCurrentUser();
+        const cleanLabel = (label || "").trim().slice(0, 40);
+
+        if (window.isFirebaseOnline()) {
+            const seq = Date.now();
+            try {
+                await window.FirebaseRef("reactions/latest").set({
+                    sender,
+                    emoji,
+                    label: cleanLabel,
+                    seq,
+                    timestamp: window.FirebaseServerTimestamp()
+                });
+                Presence.logActivity(`${emoji} ${capitalize(sender)}: ${cleanLabel || emoji}`);
+                return true;
+            } catch {
+                UI.showNotification("❌ No se pudo enviar la reacción");
+                return false;
+            }
+        }
+
+        /* Modo local */
+        UI.launchReactionShower(emoji);
+        UI.showNotification(`${emoji} ${capitalize(sender)}: ${cleanLabel || emoji}`, 2800);
+        UI.addActivity(`${emoji} ${capitalize(sender)}: ${cleanLabel || emoji}`);
+        return true;
+    }
+
+    /* ======================================================
        ENVÍO DE MENSAJES (CIFRADOS AES-GCM)
     ====================================================== */
 
@@ -133,13 +278,14 @@ window.Chat = (() => {
             return false;
         }
 
+        notifyTyping(false);
+
         const cleanText = text.trim();
         const sender = Room.getCurrentUser();
         const encrypted = await LoveCrypto.encrypt(cleanText);
 
         if (window.isFirebaseOnline()) {
             try {
-                /* Se muestra al confirmarse por child_added para evitar duplicados */
                 await window.FirebaseRef("chat").push({
                     sender,
                     encrypted,
@@ -224,6 +370,8 @@ window.Chat = (() => {
     return {
         startListening,
         stopListening,
+        notifyTyping,
+        sendReaction,
         sendMessage,
         receiveMessage,
         sendSystemMessage,

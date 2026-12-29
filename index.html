@@ -23,6 +23,7 @@
 </div>
 
 <div id="notifications" aria-live="polite"></div>
+<div id="reaction-stage" class="reaction-stage" aria-hidden="true"></div>
 
 <div id="app">
 
@@ -169,6 +170,19 @@
                             <span class="chat-shield" aria-hidden="true">🔒</span>
                         </div>
                         <div id="chat-messages" class="chat-messages"></div>
+                        <div id="typing-indicator" class="typing-indicator hidden" aria-live="polite">
+                            <span id="typing-text">Escribiendo</span>
+                            <span class="typing-dots" aria-hidden="true">
+                                <span></span><span></span><span></span>
+                            </span>
+                        </div>
+                        <div class="quick-reactions" role="group" aria-label="Reacciones rápidas">
+                            <button type="button" class="reaction-chip" data-emoji="❤️" data-label="Te extraño">❤️ Te extraño</button>
+                            <button type="button" class="reaction-chip" data-emoji="💋" data-label="Besito">💋 Besito</button>
+                            <button type="button" class="reaction-chip" data-emoji="🎉" data-label="¡Buena jugada!">🎉 ¡Buena jugada!</button>
+                            <button type="button" class="reaction-chip" data-emoji="😂" data-label="Jajaja">😂 Jajaja</button>
+                            <button type="button" class="reaction-chip" data-emoji="🔥" data-label="¡Revancha!">🔥 ¡Revancha!</button>
+                        </div>
                         <form id="chat-form" class="chat-input-area">
                             <input id="chat-input" type="text" placeholder="Escribe un mensaje..." maxlength="500" autocomplete="off">
                             <button type="submit" class="button primary-button chat-send-btn" aria-label="Enviar mensaje">

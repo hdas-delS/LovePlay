@@ -172,9 +172,25 @@ window.App = (() => {
     }
 
     function bindChatEvents() {
-        if (!elements.chatForm) return;
+        if (elements.chatForm) {
+            elements.chatForm.addEventListener("submit", handleSendMessage);
+        }
 
-        elements.chatForm.addEventListener("submit", handleSendMessage);
+        if (elements.chatInput) {
+            elements.chatInput.addEventListener("input", () => {
+                const hasText = Boolean(elements.chatInput.value && elements.chatInput.value.trim().length > 0);
+                Chat.notifyTyping(hasText);
+            });
+            elements.chatInput.addEventListener("blur", () => {
+                Chat.notifyTyping(false);
+            });
+        }
+
+        document.querySelectorAll(".reaction-chip").forEach(btn => {
+            btn.addEventListener("click", () => {
+                Chat.sendReaction(btn.dataset.emoji, btn.dataset.label);
+            });
+        });
     }
 
     async function handleSendMessage(event) {
