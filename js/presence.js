@@ -383,7 +383,14 @@ window.Presence = (() => {
         }
 
         if (state.users.length === 1) {
-            UI.updateRoomStatus("Esperando a la otra persona ❤️");
+            const current = (window.Room && Room.getCurrentUser()) || state.activeUser || state.users[0];
+            if (current === "novio") {
+                UI.updateRoomStatus("Esperando a tu novia 💜");
+            } else if (current === "novia") {
+                UI.updateRoomStatus("Esperando a tu novio ❤️");
+            } else {
+                UI.updateRoomStatus("Esperando a tu pareja ❤️");
+            }
             return;
         }
 
