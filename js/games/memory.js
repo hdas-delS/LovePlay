@@ -30,6 +30,7 @@ window.MemoryGame = (() => {
     let pendingTimeout = null;
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function clearPendingTimeout() {
         if (pendingTimeout !== null) {
@@ -103,6 +104,7 @@ window.MemoryGame = (() => {
         detachRealtime();
         if (!GameManager.isOnlineMultiplayer()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/memory");
         if (!gameRef) return;
 
@@ -110,12 +112,19 @@ window.MemoryGame = (() => {
             const val = snapshot.val();
             if (!val || !Array.isArray(val.cards) || val.cards.length !== SYMBOLS.length) {
                 applyState(buildInitialPayload());
+                hasInitialRemote = true;
                 syncToFirebase();
                 renderBoard();
                 updateStatus();
                 return;
             }
+            const prevPlayer = state.currentPlayer;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else if (!state.gameOver) {
+                GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Memorama");
+            }
             renderBoard();
             updateStatus();
         };
@@ -129,6 +138,7 @@ window.MemoryGame = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {
@@ -315,25 +325,25 @@ window.MemoryGame = (() => {
 
     function updateStatus() {
         if (state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`, "win");
             return;
         }
         if (state.draw) {
-            GameManager.setCustomStatus("🤝 Empate");
+            GameManager.setCustomStatus("🤝 Empate", "neutral");
             return;
         }
 
         if (GameManager.isOnlineMultiplayer()) {
             const me = Room.getCurrentUser();
             if (me === state.currentPlayer) {
-                GameManager.setCustomStatus(`🧠 Tu turno (${state.matchedPairs}/${TOTAL_PAIRS})`);
+                GameManager.setCustomStatus(`🧠 Tu turno (${state.matchedPairs}/${TOTAL_PAIRS})`, state.currentPlayer);
             } else {
-                GameManager.setCustomStatus(`⏳ Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`);
+                GameManager.setCustomStatus(`⏳ Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`, state.currentPlayer);
             }
             return;
         }
 
-        GameManager.setCustomStatus(`🧠 Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`);
+        GameManager.setCustomStatus(`🧠 Turno de ${capitalize(state.currentPlayer)} (${state.matchedPairs}/${TOTAL_PAIRS})`, state.currentPlayer);
     }
 
     function shuffle(array) {

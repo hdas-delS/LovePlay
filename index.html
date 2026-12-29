@@ -200,13 +200,16 @@
         <!-- BARRA DE NAVEGACIÓN INFERIOR -->
         <nav class="bottom-nav" role="tablist" aria-label="Navegación principal">
             <button id="nav-tab-games" type="button" class="bottom-nav-item active" role="tab" aria-selected="true" aria-controls="tab-games" data-tab="games">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="6" width="20" height="12" rx="4"></rect>
-                    <line x1="6" y1="12" x2="10" y2="12"></line>
-                    <line x1="8" y1="10" x2="8" y2="14"></line>
-                    <circle cx="15.5" cy="11" r="1"></circle>
-                    <circle cx="17.5" cy="13" r="1"></circle>
-                </svg>
+                <span class="nav-icon-wrap">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="6" width="20" height="12" rx="4"></rect>
+                        <line x1="6" y1="12" x2="10" y2="12"></line>
+                        <line x1="8" y1="10" x2="8" y2="14"></line>
+                        <circle cx="15.5" cy="11" r="1"></circle>
+                        <circle cx="17.5" cy="13" r="1"></circle>
+                    </svg>
+                    <span id="games-badge" class="nav-badge nav-badge--turn hidden" aria-label="Es tu turno">!</span>
+                </span>
                 <span>Jugar</span>
             </button>
             <button id="nav-tab-chat" type="button" class="bottom-nav-item" role="tab" aria-selected="false" aria-controls="tab-chat" data-tab="chat">

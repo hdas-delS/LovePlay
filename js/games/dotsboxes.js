@@ -25,6 +25,7 @@ window.DotsBoxesGame = (() => {
 
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function buildInitialPayload() {
         return {
@@ -74,11 +75,11 @@ window.DotsBoxesGame = (() => {
 
     function updateStatus() {
         if (state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)} (${state.score.novio}–${state.score.novia})`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)} (${state.score.novio}–${state.score.novia})`, "win");
             return;
         }
         if (state.draw) {
-            GameManager.setCustomStatus(`🤝 Empate (${state.score.novio}–${state.score.novia})`);
+            GameManager.setCustomStatus(`🤝 Empate (${state.score.novio}–${state.score.novia})`, "neutral");
             return;
         }
         GameManager.setTurn(state.currentPlayer);
@@ -106,6 +107,7 @@ window.DotsBoxesGame = (() => {
         detachRealtime();
         if (!GameManager.isOnlineMultiplayer()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/dotsboxes");
         if (!gameRef) return;
 
@@ -113,12 +115,19 @@ window.DotsBoxesGame = (() => {
             const val = snapshot.val();
             if (!val) {
                 applyState(buildInitialPayload());
+                hasInitialRemote = true;
                 syncToFirebase();
                 render();
                 updateStatus();
                 return;
             }
+            const prevPlayer = state.currentPlayer;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else if (!state.gameOver) {
+                GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Timbiriche");
+            }
             render();
             updateStatus();
         };
@@ -132,6 +141,7 @@ window.DotsBoxesGame = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {

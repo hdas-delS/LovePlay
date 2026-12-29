@@ -195,6 +195,7 @@ window.App = (() => {
     async function handleLeaveRoom() {
         await Room.leaveRoom();
         UI.resetUnreadChat();
+        UI.resetGamesTurnBadge();
         setPasswordVisible(false);
         if (elements.accessPassword) {
             elements.accessPassword.value = "";

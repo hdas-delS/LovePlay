@@ -1,6 +1,6 @@
 /* ==========================================================
-LOVEPLAY v1.0
-games/battleship.js — Hundir la Flota (8x8, 5 barcos) en tiempo real
+LOVEPLAY v1.3
+games/battleship.js — Hundir la Flota (8x8) con animación de misiles
 ========================================================== */
 
 window.BattleshipGame = (() => {
@@ -25,6 +25,7 @@ window.BattleshipGame = (() => {
         showOwnBoard: false,
         handoffTarget: null,
         lastMessage: "",
+        lastShot: null,
         gameOver: false,
         winner: null,
         ready: { novio: false, novia: false },
@@ -38,6 +39,10 @@ window.BattleshipGame = (() => {
     let localDraft = null;
     let gameRef = null;
     let valueHandler = null;
+    let hasReceivedInitialRemote = false;
+    let lastAnimatedShotSeq = 0;
+    let activeAnimUntil = 0;
+    let localShotCounter = 0;
 
     function isOnlineMode() {
         return GameManager.isOnlineMultiplayer();
@@ -97,6 +102,7 @@ window.BattleshipGame = (() => {
             currentPlayer: "novio",
             winner: null,
             lastMessage: "Coloca tus 5 barcos en el tablero o usa Aleatorio.",
+            lastShot: null,
             ready: { novio: false, novia: false },
             players: {
                 novio: createPlayerData(),
@@ -114,6 +120,7 @@ window.BattleshipGame = (() => {
         state.showOwnBoard = false;
         state.handoffTarget = null;
         state.lastMessage = "Coloca tus 5 barcos en el tablero o usa Aleatorio.";
+        state.lastShot = null;
         state.gameOver = false;
         state.winner = null;
         state.ready = { novio: false, novia: false };
@@ -133,6 +140,7 @@ window.BattleshipGame = (() => {
         state.winner = src.winner || null;
         state.gameOver = state.phase === "finished";
         state.lastMessage = src.lastMessage || "";
+        state.lastShot = src.lastShot || null;
         state.ready = {
             novio: Boolean(src.ready && src.ready.novio),
             novia: Boolean(src.ready && src.ready.novia)
@@ -142,7 +150,6 @@ window.BattleshipGame = (() => {
             novia: normalizePlayerData(src.players && src.players.novia)
         };
 
-        /* Si se reinició a setup desde otra fase o sin mi flota lista, preparar borrador local */
         const me = getMyRole();
         if (state.phase === "setup" && !state.ready[me]) {
             if (prevPhase !== "setup" || !localDraft) {
@@ -157,6 +164,7 @@ window.BattleshipGame = (() => {
         detachRealtime();
         if (!isOnlineMode()) return;
 
+        hasReceivedInitialRemote = false;
         gameRef = window.FirebaseRef("game/battleship");
         if (!gameRef) return;
 
@@ -165,12 +173,30 @@ window.BattleshipGame = (() => {
             if (!val) {
                 const fresh = buildFreshRemoteState();
                 applyRemoteState(fresh);
+                hasReceivedInitialRemote = true;
                 gameRef.set(fresh).catch(() => {});
                 render();
                 updateGlobalStatus();
                 return;
             }
+
+            const prevPhase = state.phase;
+            const prevPlayer = state.currentPlayer;
             applyRemoteState(val);
+
+            if (!hasReceivedInitialRemote) {
+                hasReceivedInitialRemote = true;
+                if (state.lastShot && state.lastShot.seq) {
+                    lastAnimatedShotSeq = state.lastShot.seq;
+                }
+            } else if (state.phase === "battle") {
+                if (prevPhase === "setup" && state.currentPlayer === getMyRole()) {
+                    GameManager.notifyActionNeeded("🚢 ¡Flotas listas! Te toca el primer disparo");
+                } else {
+                    GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Hundir la Flota");
+                }
+            }
+
             render();
             updateGlobalStatus();
         };
@@ -184,6 +210,7 @@ window.BattleshipGame = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasReceivedInitialRemote = false;
     }
 
     function init() {
@@ -392,7 +419,6 @@ window.BattleshipGame = (() => {
                 await ref.update(updates);
                 Presence.logActivity(`⚓ ${capitalize(me)} confirmó su flota`);
 
-                /* Revisar si el otro jugador ya confirmó para iniciar batalla automáticamente */
                 const readySnap = await ref.child("ready").once("value");
                 const readyVal = readySnap.val() || {};
                 if (readyVal.novio && readyVal.novia) {
@@ -411,7 +437,6 @@ window.BattleshipGame = (() => {
             return;
         }
 
-        /* Modo local (un solo dispositivo) */
         if (state.currentPlayer === "novio") {
             UI.addActivity("⚓ Novio confirmó su flota");
             state.phase = "handoff";
@@ -484,19 +509,24 @@ window.BattleshipGame = (() => {
         let nextPhase = "battle";
         let nextWinner = null;
         let message = "";
+        let shotResult = "miss";
+        let hitShipId = null;
 
         if (cell.shipId) {
             const ship = defenderData.ships[cell.shipId];
             const def = getShipDef(cell.shipId);
             ship.hits++;
+            hitShipId = cell.shipId;
 
             if (ship.hits >= def.size) {
                 ship.sunk = true;
-                message = `☠️ ${capitalize(attacker)} hundió el ${def.name} en ${coord}. ¡Dispara de nuevo!`;
+                shotResult = "sunk";
+                message = `🔥☠️ ¡MISIL DIRECTO en ${coord}! ${capitalize(attacker)} hundió el ${def.name}. ¡Dispara de nuevo!`;
                 Presence.logActivity(`☠️ ${capitalize(attacker)} hundió el ${def.name} (${coord})`);
-                UI.showNotification(`☠️ ¡${def.name} hundido!`);
+                UI.showNotification(`🔥 ¡${def.name} hundido!`);
             } else {
-                message = `💥 ¡Impacto de ${capitalize(attacker)} en ${coord}! Dispara de nuevo.`;
+                shotResult = "hit";
+                message = `🚀💥 ¡IMPACTO en ${coord}! ${capitalize(attacker)} acertó a un barco. ¡Dispara de nuevo!`;
                 Presence.logActivity(`💥 ${capitalize(attacker)} impactó en ${coord}`);
             }
 
@@ -509,15 +539,26 @@ window.BattleshipGame = (() => {
         } else {
             if (isOnlineMode()) {
                 nextPlayer = defender;
-                message = `🌊 ${capitalize(attacker)} disparó al agua en ${coord}. Turno de ${playerLabel(defender)}.`;
+                message = `🚀🌊 Misil al agua en ${coord}. Turno de ${playerLabel(defender)}.`;
             } else {
                 state.awaitingTurnPass = true;
-                message = `🌊 Agua en ${coord}. Pulsa "Pasar turno" para continuar.`;
+                message = `🚀🌊 Agua en ${coord}. Pulsa "Pasar turno" para continuar.`;
             }
             Presence.logActivity(`🌊 ${capitalize(attacker)} disparó al agua en ${coord}`);
         }
 
+        localShotCounter++;
+        const shotPayload = {
+            row,
+            col,
+            target: defender,
+            result: shotResult,
+            shipId: hitShipId,
+            seq: Date.now() + localShotCounter
+        };
+
         state.lastMessage = message;
+        state.lastShot = shotPayload;
         state.phase = nextPhase;
         state.winner = nextWinner;
         state.currentPlayer = nextPlayer;
@@ -531,9 +572,14 @@ window.BattleshipGame = (() => {
                 updates.phase = nextPhase;
                 updates.winner = nextWinner;
                 updates.lastMessage = message;
+                updates.lastShot = shotPayload;
                 ref.update(updates).catch(() => {});
                 Presence.markActivity();
             }
+            if (nextWinner) {
+                GameManager.declareWinner(nextWinner);
+            }
+            return;
         }
 
         if (nextWinner) {
@@ -558,7 +604,7 @@ window.BattleshipGame = (() => {
 
     function updateGlobalStatus() {
         if (state.gameOver && state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`, "win");
             return;
         }
 
@@ -567,23 +613,24 @@ window.BattleshipGame = (() => {
                 const me = getMyRole();
                 const enemy = getOpponent(me);
                 if (state.ready[me]) {
-                    GameManager.setCustomStatus(`⏳ Esperando flota de ${playerLabel(enemy)}`);
+                    GameManager.setCustomStatus(`⏳ Esperando flota de ${playerLabel(enemy)}`, enemy);
                 } else {
-                    GameManager.setCustomStatus(`⚓ Coloca tu flota (${playerLabel(me)})`);
+                    GameManager.setCustomStatus(`⚓ Coloca tu flota (${playerLabel(me)})`, me);
                 }
                 return;
             }
-            GameManager.setCustomStatus(`⚓ Preparación: ${playerLabel(state.currentPlayer)}`);
+            GameManager.setCustomStatus(`⚓ Preparación: ${playerLabel(state.currentPlayer)}`, state.currentPlayer);
             return;
         }
 
         if (state.phase === "handoff" && state.handoffTarget) {
-            GameManager.setCustomStatus(`🔒 ${state.handoffTarget.title}`);
+            GameManager.setCustomStatus(`🔒 ${state.handoffTarget.title}`, state.handoffTarget.nextPlayer);
             return;
         }
 
         if (!isOnlineMode() && state.awaitingTurnPass) {
-            GameManager.setCustomStatus(`🌊 Agua — Pasa el turno a ${playerLabel(getOpponent(state.currentPlayer))}`);
+            const next = getOpponent(state.currentPlayer);
+            GameManager.setCustomStatus(`🌊 Agua — Pasa el turno a ${playerLabel(next)}`, next);
             return;
         }
 
@@ -616,18 +663,36 @@ window.BattleshipGame = (() => {
         container.appendChild(wrapper);
     }
 
-    function createBanner(text) {
+    function createBanner(text, variant) {
         const banner = document.createElement("div");
         banner.className = "bs-banner";
+        if (variant === "hit") banner.classList.add("bs-banner--hit");
+        if (variant === "sunk") banner.classList.add("bs-banner--sunk");
         banner.textContent = text;
         return banner;
     }
 
     function createGridElement(boardData, options) {
-        const { showShips, interactive, onCellClick, labelPrefix, playerShips } = options;
+        const {
+            showShips,
+            interactive,
+            onCellClick,
+            labelPrefix,
+            playerShips,
+            boardOwner,
+            animateShot
+        } = options;
 
         const grid = document.createElement("div");
         grid.className = "bs-grid";
+
+        if (animateShot && animateShot.target === boardOwner) {
+            if (animateShot.result === "sunk") {
+                grid.classList.add("bs-grid--shake-heavy");
+            } else if (animateShot.result === "hit") {
+                grid.classList.add("bs-grid--shake");
+            }
+        }
 
         const corner = document.createElement("div");
         corner.className = "bs-axis";
@@ -656,6 +721,20 @@ window.BattleshipGame = (() => {
                 const isSunk = Boolean(shipObj && shipObj.sunk);
                 const coord = `${COL_LABELS[c]}${r + 1}`;
 
+                const isNewShotCell = Boolean(
+                    animateShot &&
+                    animateShot.target === boardOwner &&
+                    animateShot.row === r &&
+                    animateShot.col === c
+                );
+                const isNewSunkShipCell = Boolean(
+                    animateShot &&
+                    animateShot.target === boardOwner &&
+                    animateShot.result === "sunk" &&
+                    animateShot.shipId &&
+                    cell.shipId === animateShot.shipId
+                );
+
                 if (cell.hit && cell.shipId) {
                     btn.classList.add(isSunk ? "bs-cell--sunk" : "bs-cell--hit");
                     btn.textContent = isSunk ? "☠️" : "💥";
@@ -668,6 +747,31 @@ window.BattleshipGame = (() => {
                     btn.textContent = def ? def.icon : "🚢";
                 } else {
                     btn.textContent = "";
+                }
+
+                if (isNewShotCell) {
+                    if (animateShot.result === "sunk") {
+                        btn.classList.add("bs-cell--missile-sunk");
+                    } else if (animateShot.result === "hit") {
+                        btn.classList.add("bs-cell--missile-hit");
+                    } else {
+                        btn.classList.add("bs-cell--missile-miss");
+                    }
+
+                    /* Proyectil visual que cae sobre la casilla */
+                    const missile = document.createElement("span");
+                    missile.className = "bs-missile-drop";
+                    missile.textContent = "🚀";
+                    missile.setAttribute("aria-hidden", "true");
+                    btn.appendChild(missile);
+
+                    /* Onda expansiva en el punto de impacto */
+                    const ring = document.createElement("span");
+                    ring.className = `bs-impact-ring bs-impact-ring--${animateShot.result}`;
+                    ring.setAttribute("aria-hidden", "true");
+                    btn.appendChild(ring);
+                } else if (isNewSunkShipCell) {
+                    btn.classList.add("bs-cell--missile-sunk");
                 }
 
                 btn.setAttribute("aria-label", `${labelPrefix} ${coord}`);
@@ -715,7 +819,9 @@ window.BattleshipGame = (() => {
                 disableHit: true,
                 onCellClick: null,
                 labelPrefix: "Tu flota",
-                playerShips: myData.ships
+                playerShips: myData.ships,
+                boardOwner: me,
+                animateShot: null
             })
         );
 
@@ -800,7 +906,9 @@ window.BattleshipGame = (() => {
                 disableHit: false,
                 onCellClick: handleSetupCellClick,
                 labelPrefix: "Tu casilla",
-                playerShips: playerData.ships
+                playerShips: playerData.ships,
+                boardOwner: activeRole,
+                animateShot: null
             })
         );
 
@@ -864,8 +972,24 @@ window.BattleshipGame = (() => {
             ? (state.currentPlayer === viewer)
             : !state.awaitingTurnPass;
 
+        let shotToAnimate = null;
+        if (state.lastShot && state.lastShot.seq) {
+            const now = Date.now();
+            if (state.lastShot.seq !== lastAnimatedShotSeq) {
+                lastAnimatedShotSeq = state.lastShot.seq;
+                activeAnimUntil = now + 900;
+                shotToAnimate = state.lastShot;
+            } else if (now < activeAnimUntil) {
+                shotToAnimate = state.lastShot;
+            }
+        }
+
+        const bannerVariant = state.lastShot && (state.lastShot.result === "hit" || state.lastShot.result === "sunk")
+            ? state.lastShot.result
+            : null;
+
         wrapper.appendChild(renderFleetStatusBar());
-        wrapper.appendChild(createBanner(state.lastMessage || "Selecciona una casilla del radar enemigo."));
+        wrapper.appendChild(createBanner(state.lastMessage || "Selecciona una casilla del radar enemigo.", bannerVariant));
 
         const sectionTitle = document.createElement("div");
         sectionTitle.className = "bs-board-title";
@@ -883,7 +1007,9 @@ window.BattleshipGame = (() => {
                     disableHit: true,
                     onCellClick: null,
                     labelPrefix: "Tu flota",
-                    playerShips: ownData.ships
+                    playerShips: ownData.ships,
+                    boardOwner: viewer,
+                    animateShot: shotToAnimate
                 })
             );
         } else {
@@ -895,7 +1021,9 @@ window.BattleshipGame = (() => {
                     disableHit: true,
                     onCellClick: handleFire,
                     labelPrefix: "Disparar a",
-                    playerShips: enemyData.ships
+                    playerShips: enemyData.ships,
+                    boardOwner: opponent,
+                    animateShot: shotToAnimate
                 })
             );
         }
@@ -934,7 +1062,7 @@ window.BattleshipGame = (() => {
 
     function renderFinishedPhase(wrapper) {
         wrapper.appendChild(renderFleetStatusBar());
-        wrapper.appendChild(createBanner(state.lastMessage));
+        wrapper.appendChild(createBanner(state.lastMessage, "sunk"));
 
         const boardsWrap = document.createElement("div");
         boardsWrap.className = "bs-reveal-boards";
@@ -956,7 +1084,9 @@ window.BattleshipGame = (() => {
                     disableHit: true,
                     onCellClick: null,
                     labelPrefix: `Flota de ${player}`,
-                    playerShips: data.ships
+                    playerShips: data.ships,
+                    boardOwner: player,
+                    animateShot: null
                 })
             );
 

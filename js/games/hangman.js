@@ -47,6 +47,7 @@ window.HangmanGame = (() => {
 
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function isOnlineMode() {
         return GameManager.isOnlineMultiplayer();
@@ -132,6 +133,7 @@ window.HangmanGame = (() => {
         detachRealtime();
         if (!isOnlineMode()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/hangman");
         if (!gameRef) return;
 
@@ -140,12 +142,25 @@ window.HangmanGame = (() => {
             if (!val) {
                 const fresh = buildInitialPayload("novio");
                 applyState(fresh);
+                hasInitialRemote = true;
                 syncToFirebase();
                 render();
                 updateStatus();
                 return;
             }
+            const prevPhase = state.phase;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else {
+                const me = getMyRole();
+                const guesser = getOpponent(state.setter);
+                if (prevPhase === "setup" && state.phase === "playing" && me === guesser) {
+                    GameManager.notifyActionNeeded(`🔤 ¡Tu turno! ${capitalize(state.setter)} ya puso la palabra en Ahorcado`);
+                } else if (prevPhase !== "setup" && state.phase === "setup" && me === state.setter) {
+                    GameManager.notifyActionNeeded("🔤 ¡Te toca poner la palabra en Ahorcado!");
+                }
+            }
             render();
             updateStatus();
         };
@@ -159,6 +174,7 @@ window.HangmanGame = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {
@@ -177,29 +193,29 @@ window.HangmanGame = (() => {
         const guesser = getOpponent(state.setter);
 
         if (state.phase === "finished") {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`, "win");
             return;
         }
 
         if (state.phase === "setup") {
             if (isOnlineMode() && getMyRole() === state.setter) {
-                GameManager.setCustomStatus("🔤 Escribe la palabra secreta");
+                GameManager.setCustomStatus("🔤 Escribe la palabra secreta", state.setter);
             } else {
-                GameManager.setCustomStatus(`⏳ ${playerLabel(state.setter)} está pensando una palabra...`);
+                GameManager.setCustomStatus(`⏳ ${playerLabel(state.setter)} está pensando una palabra...`, state.setter);
             }
             return;
         }
 
         if (isOnlineMode()) {
             if (getMyRole() === guesser) {
-                GameManager.setCustomStatus(`🔤 Tu turno de adivinar (${MAX_ERRORS - state.errors} vidas)`);
+                GameManager.setCustomStatus(`🔤 Tu turno de adivinar (${MAX_ERRORS - state.errors} vidas)`, guesser);
             } else {
-                GameManager.setCustomStatus(`👀 ${playerLabel(guesser)} está adivinando (${MAX_ERRORS - state.errors} vidas)`);
+                GameManager.setCustomStatus(`👀 ${playerLabel(guesser)} está adivinando (${MAX_ERRORS - state.errors} vidas)`, guesser);
             }
             return;
         }
 
-        GameManager.setCustomStatus(`🔤 Adivina ${capitalize(guesser)} (${MAX_ERRORS - state.errors} vidas)`);
+        GameManager.setCustomStatus(`🔤 Adivina ${capitalize(guesser)} (${MAX_ERRORS - state.errors} vidas)`, guesser);
     }
 
     function startWord(rawWord, rawHint) {

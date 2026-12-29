@@ -22,6 +22,7 @@ window.TicTacToe = (() => {
 
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function buildInitialPayload() {
         return {
@@ -53,11 +54,11 @@ window.TicTacToe = (() => {
 
     function updateStatusFromState() {
         if (state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`, "win");
             return;
         }
         if (state.draw) {
-            GameManager.setCustomStatus("🤝 Empate");
+            GameManager.setCustomStatus("🤝 Empate", "neutral");
             return;
         }
         GameManager.setTurn(state.currentPlayer);
@@ -82,6 +83,7 @@ window.TicTacToe = (() => {
         detachRealtime();
         if (!GameManager.isOnlineMultiplayer()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/tictactoe");
         if (!gameRef) return;
 
@@ -89,12 +91,19 @@ window.TicTacToe = (() => {
             const val = snapshot.val();
             if (!val) {
                 applyState(buildInitialPayload());
+                hasInitialRemote = true;
                 syncToFirebase();
                 renderBoard();
                 updateStatusFromState();
                 return;
             }
+            const prevPlayer = state.currentPlayer;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else if (!state.gameOver) {
+                GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Tres en Raya");
+            }
             renderBoard();
             updateStatusFromState();
         };
@@ -108,6 +117,7 @@ window.TicTacToe = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {
