@@ -188,11 +188,15 @@ window.GameManager = (() => {
     function resetScoreboard() {
         if (isOnlineMultiplayer()) {
             window.FirebaseRef("scoreboard").set({ novio: 0, novia: 0, empates: 0 }).catch(() => {});
+            Presence.logActivity("🧹 Marcador restablecido a 0");
+            UI.showNotification("✅ Marcador restablecido a 0");
             return;
         }
 
         state.score = { novio: 0, novia: 0, empates: 0 };
         updateScoreboard();
+        UI.addActivity("🧹 Marcador restablecido a 0");
+        UI.showNotification("✅ Marcador restablecido a 0");
     }
 
     function getScore() {

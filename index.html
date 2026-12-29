@@ -121,25 +121,32 @@
                                 <option value="battleship">Hundir la Flota</option>
                                 <option value="connect4">Conecta 4</option>
                                 <option value="drawguess">🎨 Dibuja y Adivina</option>
-                                <option value="dotsboxes">🟦 Timbiriche (8×8)</option>
+                                <option value="dotsboxes">🟦 Timbiriche (6×6)</option>
                                 <option value="hangman">🔤 Ahorcado</option>
                                 <option value="othello">🟣 Othello / Reversi</option>
                                 <option value="basta">⚡ Basta</option>
                             </select>
                         </div>
 
-                        <div id="scoreboard" class="scoreboard">
-                            <div class="score-card score-card--novio">
-                                <span class="score-label">❤️ Novio</span>
-                                <span id="score-novio" class="score-value">0</span>
+                        <div class="scoreboard-section">
+                            <div id="scoreboard" class="scoreboard">
+                                <div class="score-card score-card--novio">
+                                    <span class="score-label">❤️ Novio</span>
+                                    <span id="score-novio" class="score-value">0</span>
+                                </div>
+                                <div class="score-card score-card--draws">
+                                    <span class="score-label">🤝 Empates</span>
+                                    <span id="score-draws" class="score-value">0</span>
+                                </div>
+                                <div class="score-card score-card--novia">
+                                    <span class="score-label">💜 Novia</span>
+                                    <span id="score-novia" class="score-value">0</span>
+                                </div>
                             </div>
-                            <div class="score-card score-card--draws">
-                                <span class="score-label">🤝 Empates</span>
-                                <span id="score-draws" class="score-value">0</span>
-                            </div>
-                            <div class="score-card score-card--novia">
-                                <span class="score-label">💜 Novia</span>
-                                <span id="score-novia" class="score-value">0</span>
+                            <div class="scoreboard-actions">
+                                <button id="btn-reset-scoreboard" type="button" class="score-reset-btn" aria-label="Restablecer marcador a cero">
+                                    ↺ Restablecer marcador
+                                </button>
                             </div>
                         </div>
 

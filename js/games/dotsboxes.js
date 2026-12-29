@@ -1,15 +1,15 @@
 /* ==========================================================
-LOVEPLAY v1.2
-games/dotsboxes.js — Timbiriche 8x8 (64 cuadros) en tiempo real
+LOVEPLAY v1.4
+games/dotsboxes.js — Timbiriche 6x6 (36 cuadros) en tiempo real
 ========================================================== */
 
 window.DotsBoxesGame = (() => {
 
-    const BOX_SIZE = 8;
-    const DOT_SIZE = BOX_SIZE + 1; /* 9x9 puntos = 8x8 cuadros */
-    const H_COUNT = DOT_SIZE * BOX_SIZE; /* 72 líneas horizontales */
-    const V_COUNT = BOX_SIZE * DOT_SIZE; /* 72 líneas verticales */
-    const TOTAL_BOXES = BOX_SIZE * BOX_SIZE; /* 64 cuadros */
+    const BOX_SIZE = 6;
+    const DOT_SIZE = BOX_SIZE + 1; /* 7x7 puntos = 6x6 cuadros */
+    const H_COUNT = DOT_SIZE * BOX_SIZE; /* 42 líneas horizontales */
+    const V_COUNT = BOX_SIZE * DOT_SIZE; /* 42 líneas verticales */
+    const TOTAL_BOXES = BOX_SIZE * BOX_SIZE; /* 36 cuadros */
 
     const state = {
         hEdges: Array(H_COUNT).fill(""),
@@ -29,6 +29,7 @@ window.DotsBoxesGame = (() => {
 
     function buildInitialPayload() {
         return {
+            size: BOX_SIZE,
             hEdges: Array(H_COUNT).fill(""),
             vEdges: Array(V_COUNT).fill(""),
             boxes: Array(TOTAL_BOXES).fill(""),
@@ -90,6 +91,7 @@ window.DotsBoxesGame = (() => {
         const ref = window.FirebaseRef("game/dotsboxes");
         if (!ref) return;
         ref.set({
+            size: BOX_SIZE,
             hEdges: state.hEdges,
             vEdges: state.vEdges,
             boxes: state.boxes,
@@ -113,7 +115,7 @@ window.DotsBoxesGame = (() => {
 
         valueHandler = snapshot => {
             const val = snapshot.val();
-            if (!val) {
+            if (!val || val.size !== BOX_SIZE) {
                 applyState(buildInitialPayload());
                 hasInitialRemote = true;
                 syncToFirebase();
@@ -327,7 +329,7 @@ window.DotsBoxesGame = (() => {
         render();
         updateStatus();
         syncToFirebase();
-        Presence.logActivity("🟦 Nueva partida de Timbiriche 8×8");
+        Presence.logActivity("🟦 Nueva partida de Timbiriche 6×6");
     }
 
     function destroy() {
@@ -348,7 +350,7 @@ window.DotsBoxesGame = (() => {
     }
 
     return {
-        displayName: "Timbiriche 8×8",
+        displayName: "Timbiriche 6×6",
         init,
         connectRealtime,
         resetGame,
