@@ -244,9 +244,13 @@ window.BastaGame = (() => {
                 updateCountdownBannerOnly();
                 updateStatus();
                 if (!prevCaller && state.bastaCaller) {
-                    UI.showNotification(`🛑 ¡${capitalize(state.bastaCaller)} gritó BASTA! Tienes ${COUNTDOWN_SECONDS}s`);
+                    GameManager.notifyActionNeeded(`🛑 ¡${capitalize(state.bastaCaller)} gritó BASTA! Tienes ${COUNTDOWN_SECONDS}s`);
                 }
                 return;
+            }
+
+            if (prevPhase !== "playing" && state.phase === "playing" && !state.submitted[me]) {
+                GameManager.notifyActionNeeded(`⚡ ¡Basta iniciado! Letra "${state.letter}"`);
             }
 
             render();

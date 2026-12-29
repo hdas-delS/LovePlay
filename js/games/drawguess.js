@@ -1,12 +1,13 @@
 /* ==========================================================
-LOVEPLAY v1.2
-games/drawguess.js — Dibuja y Adivina en tiempo real
+LOVEPLAY v1.3
+games/drawguess.js — Dibuja y Adivina (cuenta regresiva 40s)
 ========================================================== */
 
 window.DrawGuessGame = (() => {
 
     const CANVAS_W = 320;
     const CANVAS_H = 260;
+    const ROUND_SECONDS = 40;
 
     const COLORS = [
         { id: "pink", hex: "#FF4FA3", label: "Rosa" },
@@ -35,6 +36,8 @@ window.DrawGuessGame = (() => {
         guesses: [],
         winner: null,
         gaveUp: false,
+        timedOut: false,
+        roundDeadline: 0,
         selectedColor: COLORS[0].hex,
         brushSize: 4
     };
@@ -46,6 +49,8 @@ window.DrawGuessGame = (() => {
     let isPointerDown = false;
     let currentStroke = null;
     let lastFlushTime = 0;
+    let timerInterval = null;
+    let hasReceivedInitialRemote = false;
 
     function isOnlineMode() {
         return GameManager.isOnlineMultiplayer();
@@ -81,6 +86,66 @@ window.DrawGuessGame = (() => {
         return WORD_BANK[Math.floor(Math.random() * WORD_BANK.length)];
     }
 
+    function getRemainingSeconds() {
+        if (!state.roundDeadline) return ROUND_SECONDS;
+        return Math.max(0, Math.ceil((state.roundDeadline - Date.now()) / 1000));
+    }
+
+    function clearRoundTimer() {
+        if (timerInterval !== null) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+    }
+
+    function ensureTimerRunning() {
+        if (timerInterval !== null) return;
+        if (state.phase !== "drawing" || !state.roundDeadline) return;
+
+        timerInterval = setInterval(() => {
+            if (state.phase !== "drawing" || !state.roundDeadline) {
+                clearRoundTimer();
+                return;
+            }
+
+            const remaining = getRemainingSeconds();
+            updateTimerUIOnly();
+
+            if (remaining <= 0) {
+                clearRoundTimer();
+                handleTimeExpired();
+            }
+        }, 250);
+    }
+
+    function handleTimeExpired() {
+        if (state.phase !== "drawing") return;
+
+        if (isOnlineMode() && getMyRole() !== state.drawer) {
+            /* Dar 1s al dibujante para cerrar primero; si no, cierra el adivinador */
+            setTimeout(() => {
+                if (state.phase === "drawing" && getRemainingSeconds() <= 0) {
+                    finalizeTimeout();
+                }
+            }, 1000);
+            return;
+        }
+
+        finalizeTimeout();
+    }
+
+    function finalizeTimeout() {
+        if (state.phase !== "drawing") return;
+        state.phase = "finished";
+        state.timedOut = true;
+        state.winner = null;
+        clearRoundTimer();
+        render();
+        updateStatus();
+        syncToFirebase();
+        Presence.logActivity(`⏰ Se acabó el tiempo en Dibuja y Adivina (palabra: ${state.word})`);
+    }
+
     function buildInitialPayload(drawer = "novio") {
         return {
             phase: "choose",
@@ -89,7 +154,9 @@ window.DrawGuessGame = (() => {
             strokes: [],
             guesses: [],
             winner: null,
-            gaveUp: false
+            gaveUp: false,
+            timedOut: false,
+            roundDeadline: 0
         };
     }
 
@@ -102,6 +169,8 @@ window.DrawGuessGame = (() => {
         state.guesses = Array.isArray(src.guesses) ? src.guesses : [];
         state.winner = src.winner || null;
         state.gaveUp = Boolean(src.gaveUp);
+        state.timedOut = Boolean(src.timedOut);
+        state.roundDeadline = typeof src.roundDeadline === "number" ? src.roundDeadline : 0;
     }
 
     function syncToFirebase() {
@@ -115,7 +184,9 @@ window.DrawGuessGame = (() => {
             strokes: state.strokes,
             guesses: state.guesses,
             winner: state.winner,
-            gaveUp: state.gaveUp
+            gaveUp: state.gaveUp,
+            timedOut: state.timedOut,
+            roundDeadline: state.roundDeadline
         }).catch(() => {});
         Presence.markActivity();
     }
@@ -131,6 +202,7 @@ window.DrawGuessGame = (() => {
         detachRealtime();
         if (!isOnlineMode()) return;
 
+        hasReceivedInitialRemote = false;
         gameRef = window.FirebaseRef("game/drawguess");
         if (!gameRef) return;
 
@@ -139,20 +211,39 @@ window.DrawGuessGame = (() => {
             if (!val) {
                 const fresh = buildInitialPayload("novio");
                 applyState(fresh);
+                hasReceivedInitialRemote = true;
                 syncToFirebase();
                 render();
                 updateStatus();
                 return;
             }
+
             const prevPhase = state.phase;
             const prevDrawer = state.drawer;
             applyState(val);
 
-            /* Si estamos en fase de dibujo y ya existe el canvas y no cambió fase ni dibujante,
-               evitar recrear el DOM mientras el usuario dibuja o escribe */
+            if (state.phase === "drawing" && state.roundDeadline > 0) {
+                ensureTimerRunning();
+            } else {
+                clearRoundTimer();
+            }
+
+            if (!hasReceivedInitialRemote) {
+                hasReceivedInitialRemote = true;
+            } else {
+                const me = getMyRole();
+                const guesser = getOpponent(state.drawer);
+                if (prevPhase === "choose" && state.phase === "drawing" && me === guesser) {
+                    GameManager.notifyActionNeeded(`🎨 ¡${capitalize(state.drawer)} empezó a dibujar! Tienes ${ROUND_SECONDS}s para adivinar`);
+                } else if (prevPhase !== "choose" && state.phase === "choose" && me === state.drawer) {
+                    GameManager.notifyActionNeeded("🎨 ¡Te toca elegir palabra y dibujar!");
+                }
+            }
+
             if (prevPhase === "drawing" && state.phase === "drawing" && prevDrawer === state.drawer && canvasEl) {
                 redrawCanvas();
                 updateGuessesListOnly();
+                updateTimerUIOnly();
                 updateStatus();
                 return;
             }
@@ -165,14 +256,17 @@ window.DrawGuessGame = (() => {
     }
 
     function detachRealtime() {
+        clearRoundTimer();
         if (gameRef && valueHandler) {
             gameRef.off("value", valueHandler);
         }
         gameRef = null;
         valueHandler = null;
+        hasReceivedInitialRemote = false;
     }
 
     function init() {
+        clearRoundTimer();
         applyState(buildInitialPayload("novio"));
         render();
         updateStatus();
@@ -184,32 +278,34 @@ window.DrawGuessGame = (() => {
 
         if (state.phase === "finished") {
             if (state.winner) {
-                GameManager.setCustomStatus(`🏆 ¡${capitalize(state.winner)} adivinó "${state.word}"!`);
+                GameManager.setCustomStatus(`🏆 ¡${capitalize(state.winner)} adivinó "${state.word}"!`, "win");
+            } else if (state.timedOut) {
+                GameManager.setCustomStatus(`⏰ Tiempo agotado — Era "${state.word}"`, "neutral");
             } else {
-                GameManager.setCustomStatus(`🎨 La palabra era: "${state.word}"`);
+                GameManager.setCustomStatus(`🎨 La palabra era: "${state.word}"`, "neutral");
             }
             return;
         }
 
         if (state.phase === "choose") {
             if (isOnlineMode() && getMyRole() === state.drawer) {
-                GameManager.setCustomStatus("🎨 Elige una palabra para dibujar");
+                GameManager.setCustomStatus("🎨 Elige una palabra para dibujar", state.drawer);
             } else {
-                GameManager.setCustomStatus(`⏳ ${playerLabel(state.drawer)} está eligiendo palabra...`);
+                GameManager.setCustomStatus(`⏳ ${playerLabel(state.drawer)} está eligiendo palabra...`, state.drawer);
             }
             return;
         }
 
         if (isOnlineMode()) {
             if (getMyRole() === state.drawer) {
-                GameManager.setCustomStatus(`🎨 Dibuja: "${state.word}"`);
+                GameManager.setCustomStatus(`🎨 Dibuja: "${state.word}"`, state.drawer);
             } else {
-                GameManager.setCustomStatus(`🤔 Adivina lo que dibuja ${playerLabel(state.drawer)}`);
+                GameManager.setCustomStatus(`🤔 Adivina lo que dibuja ${playerLabel(state.drawer)}`, guesser);
             }
             return;
         }
 
-        GameManager.setCustomStatus(`🎨 Dibuja ${capitalize(state.drawer)} · Adivina ${capitalize(guesser)}`);
+        GameManager.setCustomStatus(`🎨 Dibuja ${capitalize(state.drawer)} · Adivina ${capitalize(guesser)}`, state.drawer);
     }
 
     function startRoundWithWord(rawWord) {
@@ -225,11 +321,14 @@ window.DrawGuessGame = (() => {
         state.guesses = [];
         state.winner = null;
         state.gaveUp = false;
+        state.timedOut = false;
+        state.roundDeadline = Date.now() + (ROUND_SECONDS * 1000);
 
+        ensureTimerRunning();
         render();
         updateStatus();
         syncToFirebase();
-        Presence.logActivity(`🎨 ${capitalize(state.drawer)} empezó a dibujar`);
+        Presence.logActivity(`🎨 ${capitalize(state.drawer)} empezó a dibujar (${ROUND_SECONDS}s)`);
     }
 
     function handleGuessSubmit(rawGuess) {
@@ -254,6 +353,7 @@ window.DrawGuessGame = (() => {
         if (isCorrect) {
             state.phase = "finished";
             state.winner = guesser;
+            clearRoundTimer();
             render();
             syncToFirebase();
             GameManager.declareWinner(guesser);
@@ -266,6 +366,7 @@ window.DrawGuessGame = (() => {
 
     function handleGiveUp() {
         if (state.phase !== "drawing") return;
+        clearRoundTimer();
         state.phase = "finished";
         state.gaveUp = true;
         state.winner = null;
@@ -276,6 +377,7 @@ window.DrawGuessGame = (() => {
     }
 
     function nextRound() {
+        clearRoundTimer();
         const nextDrawer = getOpponent(state.drawer);
         applyState(buildInitialPayload(nextDrawer));
         render();
@@ -387,8 +489,23 @@ window.DrawGuessGame = (() => {
     }
 
     /* ======================================================
-       RENDERIZADO DOM (CERO innerHTML)
+       ACTUALIZACIÓN DEL TEMPORIZADOR Y DOM (CERO innerHTML)
     ====================================================== */
+
+    function updateTimerUIOnly() {
+        const timerText = document.getElementById("dg-timer-text");
+        const timerWrap = document.getElementById("dg-timer-wrap");
+        const timerFill = document.getElementById("dg-timer-fill");
+        if (!timerText || !timerWrap || !timerFill) return;
+
+        const remaining = getRemainingSeconds();
+
+        timerText.textContent = `⏱️ ${remaining}s restantes`;
+        timerFill.value = remaining;
+
+        timerWrap.classList.toggle("dg-timer--warn", remaining <= 15 && remaining > 10);
+        timerWrap.classList.toggle("dg-timer--urgent", remaining <= 10);
+    }
 
     function updateGuessesListOnly() {
         const list = document.getElementById("dg-guesses-list");
@@ -430,6 +547,11 @@ window.DrawGuessGame = (() => {
         }
 
         container.appendChild(wrapper);
+
+        if (state.phase === "drawing" && state.roundDeadline > 0) {
+            updateTimerUIOnly();
+            ensureTimerRunning();
+        }
     }
 
     function renderChoosePhase(wrapper) {
@@ -443,7 +565,7 @@ window.DrawGuessGame = (() => {
             h.textContent = `🎨 Turno de dibujar: ${playerLabel(state.drawer)}`;
 
             const p = document.createElement("p");
-            p.textContent = "Esperando a que elija la palabra secreta para empezar...";
+            p.textContent = `Esperando a que elija la palabra secreta (rondas de ${ROUND_SECONDS}s)...`;
 
             card.appendChild(h);
             card.appendChild(p);
@@ -453,7 +575,7 @@ window.DrawGuessGame = (() => {
 
         const banner = document.createElement("div");
         banner.className = "bs-banner";
-        banner.textContent = `🎨 Te toca dibujar (${playerLabel(state.drawer)}). Escribe una palabra o elige una al azar.`;
+        banner.textContent = `🎨 Te toca dibujar (${playerLabel(state.drawer)}). Tienes ${ROUND_SECONDS} segundos una vez que empieces.`;
         wrapper.appendChild(banner);
 
         const form = document.createElement("form");
@@ -479,7 +601,7 @@ window.DrawGuessGame = (() => {
         const startBtn = document.createElement("button");
         startBtn.type = "submit";
         startBtn.className = "button primary-button";
-        startBtn.textContent = "✏️ Empezar a dibujar";
+        startBtn.textContent = `✏️ Empezar (${ROUND_SECONDS}s)`;
 
         actions.appendChild(randomBtn);
         actions.appendChild(startBtn);
@@ -501,6 +623,25 @@ window.DrawGuessGame = (() => {
         const canGuess = state.phase === "drawing" && (!isOnlineMode() || getMyRole() !== state.drawer);
 
         if (state.phase === "drawing") {
+            const timerWrap = document.createElement("div");
+            timerWrap.id = "dg-timer-wrap";
+            timerWrap.className = "dg-timer";
+
+            const timerText = document.createElement("div");
+            timerText.id = "dg-timer-text";
+            timerText.className = "dg-timer-text";
+            timerText.textContent = `⏱️ ${getRemainingSeconds()}s restantes`;
+
+            const timerFill = document.createElement("progress");
+            timerFill.id = "dg-timer-fill";
+            timerFill.className = "dg-timer-progress";
+            timerFill.max = ROUND_SECONDS;
+            timerFill.value = getRemainingSeconds();
+
+            timerWrap.appendChild(timerText);
+            timerWrap.appendChild(timerFill);
+            wrapper.appendChild(timerWrap);
+
             const topBanner = document.createElement("div");
             topBanner.className = "bs-banner";
             topBanner.textContent = isDrawer
@@ -510,9 +651,13 @@ window.DrawGuessGame = (() => {
         } else {
             const endBanner = document.createElement("div");
             endBanner.className = "bs-banner";
-            endBanner.textContent = state.winner
-                ? `🏆 ¡${playerLabel(state.winner)} adivinó "${state.word}"!`
-                : `🎨 Fin de ronda — La palabra era "${state.word}"`;
+            if (state.winner) {
+                endBanner.textContent = `🏆 ¡${playerLabel(state.winner)} adivinó "${state.word}"!`;
+            } else if (state.timedOut) {
+                endBanner.textContent = `⏰ ¡Se acabaron los ${ROUND_SECONDS}s! La palabra era "${state.word}"`;
+            } else {
+                endBanner.textContent = `🎨 Fin de ronda — La palabra era "${state.word}"`;
+            }
             wrapper.appendChild(endBanner);
         }
 
@@ -640,6 +785,7 @@ window.DrawGuessGame = (() => {
     }
 
     function resetGame() {
+        clearRoundTimer();
         applyState(buildInitialPayload("novio"));
         render();
         updateStatus();
@@ -663,6 +809,8 @@ window.DrawGuessGame = (() => {
             drawer: state.drawer,
             strokesCount: state.strokes.length,
             guessesCount: state.guesses.length,
+            roundDeadline: state.roundDeadline,
+            timedOut: state.timedOut,
             winner: state.winner
         }));
     }

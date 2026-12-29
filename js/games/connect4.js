@@ -21,6 +21,7 @@ window.Connect4 = (() => {
 
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function buildInitialPayload() {
         return {
@@ -59,11 +60,11 @@ window.Connect4 = (() => {
 
     function updateStatusFromState() {
         if (state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)}`, "win");
             return;
         }
         if (state.draw) {
-            GameManager.setCustomStatus("🤝 Empate");
+            GameManager.setCustomStatus("🤝 Empate", "neutral");
             return;
         }
         GameManager.setTurn(state.currentPlayer);
@@ -89,6 +90,7 @@ window.Connect4 = (() => {
         detachRealtime();
         if (!GameManager.isOnlineMultiplayer()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/connect4");
         if (!gameRef) return;
 
@@ -96,12 +98,19 @@ window.Connect4 = (() => {
             const val = snapshot.val();
             if (!val) {
                 applyState(buildInitialPayload());
+                hasInitialRemote = true;
                 syncToFirebase();
                 renderBoard();
                 updateStatusFromState();
                 return;
             }
+            const prevPlayer = state.currentPlayer;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else if (!state.gameOver) {
+                GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Conecta 4");
+            }
             renderBoard();
             updateStatusFromState();
         };
@@ -115,6 +124,7 @@ window.Connect4 = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {

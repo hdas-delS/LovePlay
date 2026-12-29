@@ -20,6 +20,7 @@ window.UI = (() => {
 
         chatMessages: document.getElementById("chat-messages"),
         chatBadge: document.getElementById("chat-badge"),
+        gamesBadge: document.getElementById("games-badge"),
 
         activityFeed: document.getElementById("activity-feed"),
 
@@ -97,6 +98,8 @@ window.UI = (() => {
         if (tabId === "chat") {
             resetUnreadChat();
             scrollChatToBottom();
+        } else if (tabId === "games") {
+            resetGamesTurnBadge();
         }
 
         window.scrollTo(0, 0);
@@ -120,6 +123,15 @@ window.UI = (() => {
     function resetUnreadChat() {
         unreadChatCount = 0;
         updateChatBadge();
+    }
+
+    function setGamesTurnBadge(show) {
+        if (!elements.gamesBadge) return;
+        elements.gamesBadge.classList.toggle("hidden", !show);
+    }
+
+    function resetGamesTurnBadge() {
+        setGamesTurnBadge(false);
     }
 
     function updateRoomStatus(text) {
@@ -326,9 +338,17 @@ window.UI = (() => {
         if (elements.scoreDraws) elements.scoreDraws.textContent = score.empates;
     }
 
-    function setGameStatus(text) {
+    function setGameStatus(text, tone) {
         if (!elements.gameStatus) return;
         elements.gameStatus.textContent = text;
+        elements.gameStatus.classList.remove(
+            "game-status--novio",
+            "game-status--novia",
+            "game-status--win"
+        );
+        if (tone === "novio" || tone === "novia" || tone === "win") {
+            elements.gameStatus.classList.add(`game-status--${tone}`);
+        }
     }
 
     function showNotification(text, duration = 3000) {
@@ -360,6 +380,8 @@ window.UI = (() => {
         showTab,
         getActiveTab,
         resetUnreadChat,
+        setGamesTurnBadge,
+        resetGamesTurnBadge,
         updateRoomStatus,
         updateIdentityAvailability,
         renderUsers,

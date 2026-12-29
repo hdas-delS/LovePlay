@@ -26,6 +26,7 @@ window.OthelloGame = (() => {
 
     let gameRef = null;
     let valueHandler = null;
+    let hasInitialRemote = false;
 
     function idx(r, c) { return r * SIZE + c; }
 
@@ -125,11 +126,11 @@ window.OthelloGame = (() => {
     function updateStatus() {
         const counts = getCounts(state.board);
         if (state.winner) {
-            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)} (${counts.novio}–${counts.novia})`);
+            GameManager.setCustomStatus(`🏆 Ganó ${capitalize(state.winner)} (${counts.novio}–${counts.novia})`, "win");
             return;
         }
         if (state.draw) {
-            GameManager.setCustomStatus(`🤝 Empate (${counts.novio}–${counts.novia})`);
+            GameManager.setCustomStatus(`🤝 Empate (${counts.novio}–${counts.novia})`, "neutral");
             return;
         }
         GameManager.setTurn(state.currentPlayer);
@@ -156,6 +157,7 @@ window.OthelloGame = (() => {
         detachRealtime();
         if (!GameManager.isOnlineMultiplayer()) return;
 
+        hasInitialRemote = false;
         gameRef = window.FirebaseRef("game/othello");
         if (!gameRef) return;
 
@@ -163,12 +165,19 @@ window.OthelloGame = (() => {
             const val = snapshot.val();
             if (!val) {
                 applyState(buildInitialPayload());
+                hasInitialRemote = true;
                 syncToFirebase();
                 render();
                 updateStatus();
                 return;
             }
+            const prevPlayer = state.currentPlayer;
             applyState(val);
+            if (!hasInitialRemote) {
+                hasInitialRemote = true;
+            } else if (!state.gameOver) {
+                GameManager.notifyTurnChange(prevPlayer, state.currentPlayer, "Othello");
+            }
             render();
             updateStatus();
         };
@@ -182,6 +191,7 @@ window.OthelloGame = (() => {
         }
         gameRef = null;
         valueHandler = null;
+        hasInitialRemote = false;
     }
 
     function init() {

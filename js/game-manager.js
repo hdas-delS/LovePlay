@@ -206,7 +206,7 @@ window.GameManager = (() => {
     function declareWinner(player) {
         addPoint(player);
 
-        UI.setGameStatus(`🏆 Ganó ${capitalize(player)}`);
+        UI.setGameStatus(`🏆 Ganó ${capitalize(player)}`, "win");
         if (isOnlineMultiplayer()) {
             Presence.logActivity(`🏆 ${capitalize(player)} ganó la partida`);
         } else {
@@ -218,7 +218,7 @@ window.GameManager = (() => {
     function declareDraw() {
         addDraw();
 
-        UI.setGameStatus("🤝 Empate");
+        UI.setGameStatus("🤝 Empate", "neutral");
         if (isOnlineMultiplayer()) {
             Presence.logActivity("🤝 La partida terminó en empate");
         } else {
@@ -238,20 +238,45 @@ window.GameManager = (() => {
     }
 
     function setTurn(player) {
+        const tone = (player === "novio" || player === "novia") ? player : null;
         if (isOnlineMultiplayer()) {
             const me = Room.getCurrentUser();
             if (me === player) {
-                UI.setGameStatus(`🎯 Tu turno (${capitalize(player)})`);
+                UI.setGameStatus(`🎯 Tu turno (${capitalize(player)})`, tone);
             } else {
-                UI.setGameStatus(`⏳ Turno de ${capitalize(player)}`);
+                UI.setGameStatus(`⏳ Turno de ${capitalize(player)}`, tone);
             }
             return;
         }
-        UI.setGameStatus(`🎯 Turno de ${capitalize(player)}`);
+        UI.setGameStatus(`🎯 Turno de ${capitalize(player)}`, tone);
     }
 
-    function setCustomStatus(text) {
-        UI.setGameStatus(text);
+    function setCustomStatus(text, tone) {
+        UI.setGameStatus(text, tone);
+    }
+
+    function notifyActionNeeded(message) {
+        if (!isOnlineMultiplayer()) return;
+        UI.showNotification(message);
+        if (typeof UI.getActiveTab === "function" && UI.getActiveTab() !== "games") {
+            if (typeof UI.setGamesTurnBadge === "function") {
+                UI.setGamesTurnBadge(true);
+            }
+        }
+        if (navigator && typeof navigator.vibrate === "function") {
+            try { navigator.vibrate(50); } catch { /* ignorar */ }
+        }
+    }
+
+    function notifyTurnChange(prevPlayer, nextPlayer, gameLabel) {
+        if (!isOnlineMultiplayer()) return;
+        const me = Room.getCurrentUser();
+        if (!me || nextPlayer !== me) return;
+        if (!prevPlayer || prevPlayer === nextPlayer) return;
+
+        const opponentName = capitalize(prevPlayer);
+        const suffix = gameLabel ? ` en ${gameLabel}` : "";
+        notifyActionNeeded(`🎯 ¡Tu turno! ${opponentName} ya tiró${suffix}`);
     }
 
     function capitalize(value) {
@@ -290,6 +315,8 @@ window.GameManager = (() => {
         getScore,
         setTurn,
         setCustomStatus,
+        notifyActionNeeded,
+        notifyTurnChange,
         getContainer,
         initialize,
         getState
