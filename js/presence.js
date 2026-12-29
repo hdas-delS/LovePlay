@@ -271,11 +271,13 @@ window.Presence = (() => {
                 );
                 if (anyOnline) return;
 
-                /* Limpia chat, partida y actividad; CONSERVA scoreboard */
+                /* Limpia chat, partida, actividad, typing y reacciones; CONSERVA scoreboard */
                 await Promise.all([
                     window.FirebaseRef("chat").remove(),
                     window.FirebaseRef("activity").remove(),
                     window.FirebaseRef("game").remove(),
+                    window.FirebaseRef("typing").remove(),
+                    window.FirebaseRef("reactions").remove(),
                     window.FirebaseRef("meta").update({
                         emptySince: null,
                         lastActivity: window.FirebaseServerTimestamp()

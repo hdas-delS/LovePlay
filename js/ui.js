@@ -21,6 +21,9 @@ window.UI = (() => {
         chatMessages: document.getElementById("chat-messages"),
         chatBadge: document.getElementById("chat-badge"),
         gamesBadge: document.getElementById("games-badge"),
+        typingIndicator: document.getElementById("typing-indicator"),
+        typingText: document.getElementById("typing-text"),
+        reactionStage: document.getElementById("reaction-stage"),
 
         activityFeed: document.getElementById("activity-feed"),
 
@@ -375,6 +378,46 @@ window.UI = (() => {
         }, duration);
     }
 
+    function showTypingIndicator(user) {
+        if (!elements.typingIndicator || !elements.typingText) return;
+        if (!user) {
+            elements.typingIndicator.classList.add("hidden");
+            return;
+        }
+        elements.typingText.textContent = `${formatUserLabel(user)} está escribiendo`;
+        elements.typingIndicator.classList.remove("hidden");
+        scrollChatToBottom();
+    }
+
+    function launchReactionShower(emoji) {
+        if (!elements.reactionStage || !emoji) return;
+
+        const laneClasses = [
+            "reaction-lane-1", "reaction-lane-2", "reaction-lane-3",
+            "reaction-lane-4", "reaction-lane-5", "reaction-lane-6",
+            "reaction-lane-7", "reaction-lane-8"
+        ];
+        const delayClasses = [
+            "reaction-delay-0", "reaction-delay-1", "reaction-delay-2",
+            "reaction-delay-3", "reaction-delay-4"
+        ];
+        const sizeClasses = ["reaction-size-sm", "reaction-size-md", "reaction-size-lg"];
+
+        for (let i = 0; i < 14; i++) {
+            const particle = document.createElement("span");
+            const lane = laneClasses[i % laneClasses.length];
+            const delay = delayClasses[i % delayClasses.length];
+            const size = sizeClasses[i % sizeClasses.length];
+            particle.className = `reaction-particle ${lane} ${delay} ${size}`;
+            particle.textContent = emoji;
+            elements.reactionStage.appendChild(particle);
+
+            setTimeout(() => {
+                particle.remove();
+            }, 2600);
+        }
+    }
+
     return {
         showScreen,
         showTab,
@@ -382,6 +425,8 @@ window.UI = (() => {
         resetUnreadChat,
         setGamesTurnBadge,
         resetGamesTurnBadge,
+        showTypingIndicator,
+        launchReactionShower,
         updateRoomStatus,
         updateIdentityAvailability,
         renderUsers,
