@@ -593,11 +593,45 @@ PANEL DE JUEGOS Y MARCADOR
   font-weight: 600;
 }
 
+.scoreboard-section {
+  margin-bottom: 14px;
+}
+
 .scoreboard {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
+}
+
+.scoreboard-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.score-reset-btn {
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+}
+
+.score-reset-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(255, 79, 163, 0.45);
+  background: rgba(255, 79, 163, 0.12);
+}
+
+.score-reset-btn--confirm {
+  color: #FECACA;
+  border-color: var(--danger);
+  background: rgba(248, 113, 113, 0.22);
 }
 
 .score-card {
@@ -1769,7 +1803,7 @@ AHORCADO PERSONALIZADO
 }
 
 /* ==========================================================
-TIMBIRICHE 8x8 (PUNTOS Y CUADROS)
+TIMBIRICHE 6x6 (PUNTOS Y CUADROS)
 ========================================================== */
 
 .db-wrapper {
@@ -1781,12 +1815,12 @@ TIMBIRICHE 8x8 (PUNTOS Y CUADROS)
 
 .db-grid {
   display: grid;
-  grid-template-columns: repeat(8, 8px 1fr) 8px;
-  grid-template-rows: repeat(8, 8px 1fr) 8px;
+  grid-template-columns: repeat(6, 10px 1fr) 10px;
+  grid-template-rows: repeat(6, 10px 1fr) 10px;
   width: 100%;
   max-width: 390px;
   aspect-ratio: 1;
-  padding: 10px;
+  padding: 12px;
   border-radius: 18px;
   background: rgba(16, 18, 30, 0.9);
   border: 1px solid var(--border-subtle);
@@ -1795,16 +1829,16 @@ TIMBIRICHE 8x8 (PUNTOS Y CUADROS)
 }
 
 .db-dot {
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.28);
 }
 
 .db-edge {
   border: none;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.09);
   border-radius: 999px;
   cursor: pointer;
   transition: background 0.15s, box-shadow 0.15s;
@@ -1812,12 +1846,12 @@ TIMBIRICHE 8x8 (PUNTOS Y CUADROS)
 
 .db-edge--h {
   width: 100%;
-  height: 10px;
+  height: 12px;
   padding: 0;
 }
 
 .db-edge--v {
-  width: 10px;
+  width: 12px;
   height: 100%;
   padding: 0;
 }
@@ -1843,11 +1877,11 @@ TIMBIRICHE 8x8 (PUNTOS Y CUADROS)
 .db-box {
   width: 100%;
   height: 100%;
-  border-radius: 5px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
+  font-size: 0.96rem;
   font-weight: 800;
   transition: background 0.2s;
 }

@@ -21,11 +21,14 @@ window.App = (() => {
         leaveButton: document.getElementById("btn-leave-room"),
 
         gameSelector: document.getElementById("game-selector"),
+        resetScoreboardButton: document.getElementById("btn-reset-scoreboard"),
         navButtons: Array.from(document.querySelectorAll(".bottom-nav-item"))
     };
 
     let verifyingAccess = false;
     let joiningRoom = false;
+    let confirmResetTimer = null;
+    let awaitingResetConfirm = false;
 
     async function initialize() {
         try {
@@ -217,10 +220,41 @@ window.App = (() => {
        JUEGOS (conecta y sincroniza el selector de juegos)
     ====================================================== */
 
-    function bindGameEvents() {
-        if (!elements.gameSelector) return;
+    function resetScoreButtonVisual() {
+        awaitingResetConfirm = false;
+        if (confirmResetTimer !== null) {
+            clearTimeout(confirmResetTimer);
+            confirmResetTimer = null;
+        }
+        if (elements.resetScoreboardButton) {
+            elements.resetScoreboardButton.textContent = "↺ Restablecer marcador";
+            elements.resetScoreboardButton.classList.remove("score-reset-btn--confirm");
+        }
+    }
 
-        elements.gameSelector.addEventListener("change", handleGameChange);
+    function handleResetScoreboard() {
+        if (!awaitingResetConfirm) {
+            awaitingResetConfirm = true;
+            if (elements.resetScoreboardButton) {
+                elements.resetScoreboardButton.textContent = "⚠️ Toca otra vez para poner en 0";
+                elements.resetScoreboardButton.classList.add("score-reset-btn--confirm");
+            }
+            confirmResetTimer = setTimeout(resetScoreButtonVisual, 3500);
+            return;
+        }
+
+        resetScoreButtonVisual();
+        GameManager.resetScoreboard();
+    }
+
+    function bindGameEvents() {
+        if (elements.gameSelector) {
+            elements.gameSelector.addEventListener("change", handleGameChange);
+        }
+
+        if (elements.resetScoreboardButton) {
+            elements.resetScoreboardButton.addEventListener("click", handleResetScoreboard);
+        }
     }
 
     function handleGameChange(event) {
